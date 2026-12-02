@@ -27,6 +27,8 @@ jobs:
     env:
       MACOSX_DEPLOYMENT_TARGET: '15.0'
       HOMEBREW_NO_ANALYTICS: '1'
+      # Avoid placement-heap texture uploads in Apple's paravirtual Metal driver.
+      MVK_CONFIG_USE_MTLHEAP: '0'
       SHENVIEW_MAGICK: ${{ github.workspace }}/apps/viewer/build/macos/Build/Products/Release/ShenView.app/Contents/MacOS/codecs/imagemagick/magick
       SHENVIEW_FFMPEG: ${{ github.workspace }}/apps/viewer/build/macos/Build/Products/Release/ShenView.app/Contents/MacOS/codecs/ffmpeg/ffmpeg
       SHENVIEW_FFPROBE: ${{ github.workspace }}/apps/viewer/build/macos/Build/Products/Release/ShenView.app/Contents/MacOS/codecs/ffmpeg/ffprobe
