@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 
@@ -295,9 +296,29 @@ def main():
                                capture_output=True, timeout=60)
         if frame.returncode:
             stderr = frame.stderr.decode(errors="replace").strip() or "(empty)"
+            backtrace = ""
+            if frame.returncode < 0 and os.environ.get("GITHUB_ACTIONS") == "true":
+                try:
+                    diagnostic = subprocess.Popen(
+                        ["/usr/bin/lldb", "--no-lldbinit", "--batch",
+                         "-o", "process launch -o /dev/null",
+                         "-k", "thread backtrace all", "--", *frame.args],
+                        cwd=smoke_directory, env=vulkan_environment,
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                        start_new_session=True)
+                    try:
+                        output, errors = diagnostic.communicate(timeout=60)
+                        backtrace = "\nLLDB crash diagnostic:\n"
+                    except subprocess.TimeoutExpired:
+                        os.killpg(diagnostic.pid, signal.SIGKILL)
+                        output, errors = diagnostic.communicate()
+                        backtrace = "\nLLDB crash diagnostic timed out:\n"
+                    backtrace += output.decode(errors="replace") + errors.decode(errors="replace")
+                except OSError as error:
+                    backtrace = f"\nLLDB crash diagnostic unavailable: {error}"
             raise RuntimeError(
                 f"Bundled Vulkan decoder failed: returncode={frame.returncode}, "
-                f"output_bytes={len(frame.stdout)}\nstderr:\n{stderr}")
+                f"output_bytes={len(frame.stdout)}\nstderr:\n{stderr}{backtrace}")
         if len(frame.stdout) != 384 * 192 * 8:
             raise RuntimeError("Bundled MoltenVK did not decode the Dolby Vision frame")
     print(f"Bundled {len(manifest)} macOS codec binaries and libraries")
