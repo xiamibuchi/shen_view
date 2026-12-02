@@ -22,4 +22,27 @@ foreach ($relative in $files) {
 if (-not (Get-FileHash -LiteralPath (Join-Path $root 'LICENSE') -Algorithm SHA256).Hash) {
   throw 'System hash module is unavailable after loading the shared build entry.'
 }
+$archiveTestRoot = Join-Path ([IO.Path]::GetTempPath()) ('shenview-archive-compat-' + [guid]::NewGuid().ToString('N'))
+try {
+  [IO.Directory]::CreateDirectory($archiveTestRoot) | Out-Null
+  $sourceFile = Join-Path $archiveTestRoot 'file with spaces.txt'
+  $zipFile = Join-Path $archiveTestRoot 'archive.zip'
+  $extractRoot = Join-Path $archiveTestRoot 'extracted'
+  [IO.File]::WriteAllText($sourceFile, 'archive compatibility')
+  Compress-Archive -LiteralPath $sourceFile -DestinationPath $zipFile
+  Expand-Archive -LiteralPath $zipFile -DestinationPath $extractRoot
+  $extractedFile = Join-Path $extractRoot 'file with spaces.txt'
+  if ([IO.File]::ReadAllText($extractedFile) -cne 'archive compatibility') {
+    throw 'System archive module did not extract the expected content.'
+  }
+  [IO.File]::WriteAllText($extractedFile, 'replace this content')
+  Expand-Archive -LiteralPath $zipFile -DestinationPath $extractRoot -Force
+  if ([IO.File]::ReadAllText($extractedFile) -cne 'archive compatibility') {
+    throw 'System archive module did not overwrite existing content.'
+  }
+} finally {
+  if (Test-Path -LiteralPath $archiveTestRoot) {
+    Remove-Item -LiteralPath $archiveTestRoot -Recurse -Force
+  }
+}
 Write-Host "PowerShell $($PSVersionTable.PSVersion): $($files.Count) scripts passed."
