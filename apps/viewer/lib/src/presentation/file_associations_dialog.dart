@@ -59,7 +59,9 @@ class _FileAssociationsDialogState extends State<FileAssociationsDialog>
       if (!mounted) return;
       setState(() {
         _state = state;
-        if (!preserveSelection) _selected = {...state.registered};
+        if (!preserveSelection) {
+          _selected = state.isMacOS ? {} : {...state.registered};
+        }
         _busy = false;
         _failed = false;
         _message = null;
@@ -88,10 +90,15 @@ class _FileAssociationsDialogState extends State<FileAssociationsDialog>
       await _load();
       if (mounted && !_failed) {
         setState(
-          () => _message = _copy(
-            '已更新打开方式候选。默认应用请在 Windows 中选择。',
-            'Open With choices updated. Select defaults in Windows.',
-          ),
+          () => _message = _state!.isMacOS
+              ? _copy(
+                  '已更新所选格式的默认应用。同类扩展名共享系统默认应用。',
+                  'Defaults updated for selected types. Aliases share the same system default.',
+                )
+              : _copy(
+                  '已更新打开方式候选。默认应用请在 Windows 中选择。',
+                  'Open With choices updated. Select defaults in Windows.',
+                ),
         );
       }
     } catch (_) {
@@ -99,10 +106,15 @@ class _FileAssociationsDialogState extends State<FileAssociationsDialog>
         setState(() {
           _busy = false;
           _failed = true;
-          _message = _copy(
-            '更新文件关联失败，请重试。',
-            'Unable to update file associations. Try again.',
-          );
+          _message = (_state?.isMacOS ?? widget.service.isMacOS)
+              ? _copy(
+                  '未能完成所有更改，部分格式可能已更新。请重新读取后确认。',
+                  'Not all changes completed. Some defaults may have changed; reload to check.',
+                )
+              : _copy(
+                  '更新文件关联失败，请重试。',
+                  'Unable to update file associations. Try again.',
+                );
         });
       }
     }
@@ -128,6 +140,7 @@ class _FileAssociationsDialogState extends State<FileAssociationsDialog>
   Widget build(BuildContext context) {
     final tokens = ViewerThemeTokens.of(context);
     final packaged = _state?.isPackaged ?? false;
+    final mac = _state?.isMacOS ?? widget.service.isMacOS;
     return AppDialog(
       title: _copy('文件关联', 'File associations'),
       maxWidth: 600,
@@ -136,10 +149,15 @@ class _FileAssociationsDialogState extends State<FileAssociationsDialog>
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            _copy(
-              '注册为“打开方式”候选后，再到 Windows 选择默认应用。取消注册不会恢复之前的默认应用。',
-              'Register Open With choices, then select defaults in Windows. Removing choices does not restore a previous default.',
-            ),
+            mac
+                ? _copy(
+                    '勾选要由 ShenView 默认打开的格式，然后点“设为默认应用”。同类扩展名（如 .jpg 与 .jpeg）会一并生效。取消勾选仅取消本次选择，不会撤销已有默认应用；其他更改可在 Finder 的“显示简介 → 打开方式”中完成。',
+                    'Select types to open with ShenView by default, then choose Set as default. Aliases such as .jpg and .jpeg change together. Clearing a selection does not remove an existing default. For other changes, use Finder → Get Info → Open with.',
+                  )
+                : _copy(
+                    '注册为“打开方式”候选后，再到 Windows 选择默认应用。取消注册不会恢复之前的默认应用。',
+                    'Register Open With choices, then select defaults in Windows. Removing choices does not restore a previous default.',
+                  ),
           ),
           const SizedBox(height: AppTokens.space3),
           if (packaged)
@@ -202,13 +220,14 @@ class _FileAssociationsDialogState extends State<FileAssociationsDialog>
             Text(_copy('正在处理…', 'Working…')),
           ],
           const SizedBox(height: AppTokens.space3),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: AppTextAction(
-              label: _copy('在 Windows 中选择默认应用', 'Choose defaults in Windows'),
-              onPressed: _busy ? null : _openSettings,
+          if (!mac)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: AppTextAction(
+                label: _copy('在 Windows 中选择默认应用', 'Choose defaults in Windows'),
+                onPressed: _busy ? null : _openSettings,
+              ),
             ),
-          ),
         ],
       ),
       actions: [
@@ -220,9 +239,13 @@ class _FileAssociationsDialogState extends State<FileAssociationsDialog>
         if (!packaged)
           AppButton(
             key: const ValueKey('associations.apply'),
-            label: _copy('应用', 'Apply'),
+            label: mac
+                ? _copy('设为默认应用', 'Set as default')
+                : _copy('应用', 'Apply'),
             variant: AppButtonVariant.accent,
-            onPressed: _busy || _state == null ? null : _save,
+            onPressed: _busy || _state == null || (mac && _selected.isEmpty)
+                ? null
+                : _save,
           ),
       ],
     );

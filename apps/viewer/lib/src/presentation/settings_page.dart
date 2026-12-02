@@ -749,7 +749,7 @@ class _SettingsPageState extends State<SettingsPage> {
       width: width,
       padding: EdgeInsets.fromLTRB(
         compact ? 12 : 16,
-        14,
+        Theme.of(context).platform == TargetPlatform.macOS ? 44 : 14,
         compact ? 12 : 16,
         12,
       ),
@@ -1980,6 +1980,14 @@ class _SettingsPageState extends State<SettingsPage> {
               onChanged: (value) =>
                   _update(_settings.copyWith(sortOrder: value)),
             ),
+            if (Theme.of(context).platform == TargetPlatform.macOS)
+              _note(
+                tokens,
+                _copy(
+                  '文件系统顺序会读取同目录 Finder 列表窗口的名称、修改时间或大小排序。首次使用可能请求自动化授权；未授权、没有匹配窗口或不支持的视图会使用目录枚举顺序。不复现分组或手动图标位置；更改 Finder 排序后请刷新。',
+                  'Folder order reads name, modification date or size sorting from a matching Finder list window. It may request Automation access. Without access or a supported window, directory enumeration is used. Groups and manual icon positions are not reproduced. Refresh after changing Finder sorting.',
+                ),
+              ),
             _selectRow<FileNameSortMode>(
               key: const ValueKey('settings.fileNameSortMode'),
               title: l10n.fileNameSortMode,

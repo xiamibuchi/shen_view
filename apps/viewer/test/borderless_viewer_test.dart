@@ -27,6 +27,44 @@ import 'package:shen_view/src/presentation/zoomable_viewport.dart';
 import 'support/style_review_fonts.dart';
 
 void main() {
+  testWidgets('info panel visibility is saved and restored', (tester) async {
+    final host = await _open(tester);
+    await tester.tap(find.byTooltip('显示信息 · I'));
+    await _frames(tester);
+    ViewerSettings? saved;
+    for (var i = 0; i < 100; i++) {
+      saved = await tester.runAsync(
+        () => ViewerSettings.load(store: host.store),
+      );
+      if (saved!.showInfoPanel) break;
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    expect(saved!.showInfoPanel, isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _open(tester, settings: saved);
+    expect(find.byTooltip('隐藏信息 · I'), findsOneWidget);
+  });
+
+  testWidgets('borderless info visibility survives restarting', (tester) async {
+    final host = await _open(tester);
+    await _borderless(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyI);
+    await _frames(tester);
+    ViewerSettings? saved;
+    for (var i = 0; i < 100; i++) {
+      saved = await tester.runAsync(
+        () => ViewerSettings.load(store: host.store),
+      );
+      if (saved!.borderless && saved.showBorderlessInfoPanel) break;
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    expect(saved!.borderless, isTrue);
+    expect(saved.showBorderlessInfoPanel, isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _open(tester, settings: saved);
+    expect(find.byKey(const ValueKey('viewer.infoOverlay')), findsOneWidget);
+  });
+
   for (final dark in [true, false]) {
     testWidgets(
       'fullscreen preserves all ordinary panels and borderless restores them, dark=$dark',

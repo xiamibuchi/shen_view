@@ -5,7 +5,6 @@ export PATH
 script_directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 . "$script_directory/../paths.sh"
 
-if [ "${CONFIGURATION:-Release}" != "Release" ]; then exit 0; fi
 app=$1
 magick=$(brew --prefix imagemagick-full)
 if [ ! -x "$magick/bin/magick" ]; then
@@ -24,5 +23,6 @@ identity="${EXPANDED_CODE_SIGN_IDENTITY:--}"
 if [ "${CODE_SIGNING_ALLOWED:-YES}" = "NO" ] || [ -z "$identity" ]; then identity=-; fi
 python3 "$script_directory/bundle_macos_codecs.py" \
   --app "$app" --ffmpeg "$native_build_root/ffmpeg/macos" \
+  --hdr "$native_build_root/hdr-codecs" \
   --imagemagick "$magick" --archs ${ARCHS:-$(uname -m)} \
   --min-os "${MACOSX_DEPLOYMENT_TARGET:-15.0}" --sign "$identity"

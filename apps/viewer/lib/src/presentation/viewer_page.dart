@@ -32,6 +32,8 @@ import '../application/decode_scheduler.dart';
 import '../application/decoder_registry.dart';
 import '../application/file_operation_service.dart';
 import '../application/external_open_service.dart';
+import '../application/system_share_service.dart';
+import 'macos_viewer_menu.dart';
 import '../application/format_detector.dart';
 import '../application/hdr_input_metadata.dart';
 import '../application/hdr_display_policy.dart';
@@ -372,7 +374,8 @@ class _ViewerPageState extends State<ViewerPage>
   // Text padding (8 + 8) plus the chevron and its gap (4 + 14) inside the
   // labelled sort button, plus the 2 px padding on both sides.
   static const _sortLabelChrome = 38.0;
-  static const _topBarLeadingInset = 10.0;
+  double get _topBarLeadingInset =>
+      Theme.of(context).platform == TargetPlatform.macOS ? 80.0 : 10.0;
   static const _sortMenuWidth = 252.0;
   static const _overflowMenuWidth = 224.0;
   static const _contextMenuWidth = 280.0;
@@ -666,6 +669,8 @@ class _ViewerPageState extends State<ViewerPage>
   final _registry = DecoderRegistry();
   final _fileOperations = FileOperationService();
   final _resources = ImageResourceService();
+  static const _macWindowControls = MethodChannel('shenview/window_controls');
+  bool? _macControlsVisible;
   bool _showToolbar = true;
   bool _toolbarPointerInside = false;
   bool _toolbarFocused = false;
@@ -677,7 +682,15 @@ class _ViewerPageState extends State<ViewerPage>
   bool get _floatingToolbar =>
       _isBorderless || _session.settings.toolbarMode == ToolbarMode.floating;
   bool get _infoVisible => _panelLayout.infoVisible;
-  set _infoVisible(bool value) => _panelLayout.infoVisible = value;
+  set _infoVisible(bool value) {
+    _panelLayout.infoVisible = value;
+    final settings = _isBorderless
+        ? _session.settings.copyWith(showBorderlessInfoPanel: value)
+        : _session.settings.copyWith(showInfoPanel: value);
+    _session.applySettings(settings);
+    unawaited(_persistSettings(settings));
+  }
+
   bool get _thumbnailsVisible => _panelLayout.thumbnailsVisible;
   set _thumbnailsVisible(bool value) => _panelLayout.thumbnailsVisible = value;
   bool get _directoryVisible => _panelLayout.directoryVisible;
@@ -1048,6 +1061,13 @@ class _ViewerPageState extends State<ViewerPage>
     setState(() {
       _thumbnailsVisible = !_thumbnailsVisible;
     });
+    if (!_isBorderless) {
+      final settings = _session.settings.copyWith(
+        showThumbnails: _thumbnailsVisible,
+      );
+      _session.applySettings(settings);
+      unawaited(_persistSettings(settings));
+    }
   }
 
   void _toggleInfoPanel() {
@@ -1218,6 +1238,18 @@ class _ViewerPageState extends State<ViewerPage>
     }
   }
 
+  Future<void> _syncMacWindowControls({bool force = false}) async {
+    if (!Platform.isMacOS) return;
+    final visible = _settingsOpening || !_floatingToolbar || _showToolbar;
+    if (!force && _macControlsVisible == visible) return;
+    _macControlsVisible = visible;
+    try {
+      await _macWindowControls.invokeMethod<void>('setVisible', visible);
+    } on MissingPluginException {
+      // Widget tests do not run the macOS window host.
+    }
+  }
+
   Future<void> _syncWindowFrame() async {
     if (_isFullscreen) return;
     if (_isBorderless) {
@@ -1225,6 +1257,7 @@ class _ViewerPageState extends State<ViewerPage>
     } else {
       await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
     }
+    await _syncMacWindowControls(force: true);
   }
 
   Future<void> _toggleBorderless() async {
@@ -1237,14 +1270,19 @@ class _ViewerPageState extends State<ViewerPage>
       _ordinaryInfoOffset = _infoScrollController.offset;
     }
     setState(() {
-      _borderlessLayout = _isBorderless
-          ? null
-          : _ViewerPanelLayout(
-              thumbnailsVisible: false,
-              directoryPinned: false,
-            );
+      if (_isBorderless) {
+        _borderlessLayout = null;
+      } else {
+        _borderlessLayout = _ViewerPanelLayout(
+          thumbnailsVisible: false,
+          directoryPinned: false,
+        )..infoVisible = _session.settings.showBorderlessInfoPanel;
+      }
       _showToolbar = !_floatingToolbar;
     });
+    final settings = _session.settings.copyWith(borderless: _isBorderless);
+    _session.applySettings(settings);
+    unawaited(_persistSettings(settings));
     _focusNode.requestFocus();
     if (restoreInfoOffset != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1494,6 +1532,15 @@ class _ViewerPageState extends State<ViewerPage>
         : settings.copyWith(alwaysOnTop: actualAlwaysOnTop);
     widget.localeController?.setPreference(appliedSettings.localeCode);
     widget.onThemeModeChanged?.call(appliedSettings.themeMode);
+    _ordinaryLayout.thumbnailsVisible = appliedSettings.showThumbnails;
+    _ordinaryLayout.infoVisible = appliedSettings.showInfoPanel;
+    if (appliedSettings.borderless) {
+      _borderlessLayout = _ViewerPanelLayout(
+        thumbnailsVisible: false,
+        directoryPinned: false,
+      )..infoVisible = appliedSettings.showBorderlessInfoPanel;
+      await _syncWindowFrame();
+    }
     _ordinaryLayout.directoryVisible = appliedSettings.showDirectoryPanel;
     _ordinaryLayout.directoryDismissed = !appliedSettings.showDirectoryPanel;
     _session.applySettings(appliedSettings);
@@ -1613,8 +1660,9 @@ class _ViewerPageState extends State<ViewerPage>
 
   Future<void> _showSettings() async {
     if (_settingsOpening) return;
-    _settingsOpening = true;
+    setState(() => _settingsOpening = true);
     try {
+      await _syncMacWindowControls();
       _navigationHold.stop();
       final cache = await _controller.archiveCacheStats();
       if (!mounted) return;
@@ -1644,7 +1692,12 @@ class _ViewerPageState extends State<ViewerPage>
         setState(() => _recentOpenGeneration++);
       }
     } finally {
-      _settingsOpening = false;
+      if (mounted) {
+        setState(() => _settingsOpening = false);
+      } else {
+        _settingsOpening = false;
+      }
+      await _syncMacWindowControls();
     }
   }
 
@@ -1810,12 +1863,18 @@ class _ViewerPageState extends State<ViewerPage>
   }
 
   Future<void> _openFile() async {
-    final selection = await FilePicker.pickFile(
-      dialogTitle: _l10n.selectImageOrComic,
-      windowsOptions: await _windowsPickerOptions(),
-    );
-    final path = selection?.path;
-    if (path != null) await _openPath(path);
+    _closeContextMenu();
+    _closeTopBarMenu();
+    try {
+      final selection = await FilePicker.pickFile(
+        dialogTitle: _l10n.selectImageOrComic,
+        windowsOptions: await _windowsPickerOptions(),
+      );
+      final path = selection?.path;
+      if (path != null && mounted) await _openPath(path);
+    } catch (error) {
+      if (mounted) _showErrorNotification(localizedErrorMessage(_l10n, error));
+    }
   }
 
   Future<void> _handleDrop(DropDoneDetails details) async {
@@ -2052,12 +2111,18 @@ class _ViewerPageState extends State<ViewerPage>
   }
 
   Future<void> _openFolder() async {
-    final path = await FilePicker.getDirectoryPath(
-      dialogTitle: _l10n.selectImageFolder,
-      windowsOptions: await _windowsPickerOptions(),
-    );
-    if (path == null) return;
-    await _openFolderPath(path, establishRoot: true);
+    _closeContextMenu();
+    _closeTopBarMenu();
+    try {
+      final path = await FilePicker.getDirectoryPath(
+        dialogTitle: _l10n.selectImageFolder,
+        windowsOptions: await _windowsPickerOptions(),
+      );
+      if (path == null || !mounted) return;
+      await _openFolderPath(path, establishRoot: true);
+    } catch (error) {
+      if (mounted) _showErrorNotification(localizedErrorMessage(_l10n, error));
+    }
   }
 
   Future<WindowsOptions> _windowsPickerOptions() async {
@@ -3386,6 +3451,13 @@ class _ViewerPageState extends State<ViewerPage>
         ),
       ],
       _externalOpenMenu(),
+      if (Platform.isMacOS)
+        _menuItem(
+          recentCopy(context, '分享…', 'Share…'),
+          () => unawaited(_shareCurrent()),
+          leading: const Icon(FluentIcons.share_20_regular),
+          enabled: entry != null,
+        ),
       _menuDivider(),
       _SafeSubmenuButton(
         hoverOpenDelay: const Duration(milliseconds: 180),
@@ -3485,6 +3557,19 @@ class _ViewerPageState extends State<ViewerPage>
       _showErrorNotification(
         _l10n.printPreviewFailed(localizedErrorMessage(_l10n, error)),
       );
+    }
+  }
+
+  Future<void> _shareCurrent() async {
+    final entry = _actionEntry;
+    if (entry == null) return;
+    final anchor = _contextMenuPosition ?? const Offset(160, 44);
+    _closeContextMenu();
+    _closeTopBarMenu();
+    try {
+      await const SystemShareService().share(entry, anchor: anchor);
+    } catch (error) {
+      if (mounted) _showErrorNotification(localizedErrorMessage(_l10n, error));
     }
   }
 
@@ -4213,6 +4298,28 @@ class _ViewerPageState extends State<ViewerPage>
 
   @override
   Widget build(BuildContext context) {
+    return MacViewerMenu(
+      execute: (command) {
+        if (command == ViewerCommand.previousImage) {
+          _move(-1);
+        } else if (command == ViewerCommand.nextImage) {
+          _move(1);
+        } else {
+          _executeCommand(command);
+        }
+      },
+      binding: _binding,
+      hasImage: _actionEntry != null,
+      hasNavigation: _controller.entries.length > 1,
+      readOnly: _controller.isReadOnlyArchive,
+      settingsOpen: _settingsOpening,
+      share: () => unawaited(_shareCurrent()),
+      child: _buildViewerContents(context),
+    );
+  }
+
+  Widget _buildViewerContents(BuildContext context) {
+    unawaited(_syncMacWindowControls());
     final tokens = ViewerThemeTokens.of(context);
     final entry = _controller.currentEntry;
     final hasBottomNavigation = _controller.hasFolderNavigation;
@@ -5590,7 +5697,7 @@ class _ViewerPageState extends State<ViewerPage>
                             Row(
                               children: [
                                 Padding(
-                                  padding: const EdgeInsets.only(
+                                  padding: EdgeInsets.only(
                                     left: _topBarLeadingInset,
                                   ),
                                   child: Align(
@@ -5628,7 +5735,9 @@ class _ViewerPageState extends State<ViewerPage>
                                         onPressed: _toggleAlwaysOnTop,
                                         selected: _session.settings.alwaysOnTop,
                                       ),
-                                    windowButtons,
+                                    if (Theme.of(context).platform !=
+                                        TargetPlatform.macOS)
+                                      windowButtons,
                                   ],
                                 ),
                               ],
@@ -5970,7 +6079,9 @@ class _ViewerPageState extends State<ViewerPage>
       sortLabel: sortLabel,
       sortCompact: _topBarControlSize,
       pin: _topBarControlSize,
-      windowControls: _topBarFlushControlSize * 3,
+      windowControls: Theme.of(context).platform == TargetPlatform.macOS
+          ? 0
+          : _topBarFlushControlSize * 3,
     );
   }
 

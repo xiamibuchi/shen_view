@@ -6,11 +6,15 @@ import UniformTypeIdentifiers
 class AppDelegate: FlutterAppDelegate {
   private var instanceChannel: FlutterMethodChannel?
   private var externalOpen: ExternalOpenBridge?
+  private var fileOperations: FileOperationsBridge?
+  private var macIntegration: MacIntegrationBridge?
   private var pendingFiles: [String] = []
   private var dartReady = false
 
   func registerInstanceChannel(on controller: FlutterViewController) {
     externalOpen = ExternalOpenBridge(controller: controller)
+    fileOperations = FileOperationsBridge(controller: controller)
+    macIntegration = MacIntegrationBridge(controller: controller)
     let channel = FlutterMethodChannel(name: "shenview/app_instance",
                                       binaryMessenger: controller.engine.binaryMessenger)
     instanceChannel = channel
@@ -68,6 +72,48 @@ class AppDelegate: FlutterAppDelegate {
 
   override func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
     return true
+  }
+}
+
+private final class FileOperationsBridge {
+  private let channel: FlutterMethodChannel
+
+  init(controller: FlutterViewController) {
+    channel = FlutterMethodChannel(name: "shenview/file_operations",
+                                  binaryMessenger: controller.engine.binaryMessenger)
+    channel.setMethodCallHandler { call, result in
+      guard let args = call.arguments as? [String: Any],
+            let path = args["path"] as? String, !path.isEmpty else {
+        result(FlutterError(code: "invalid_arguments", message: "No file selected", details: nil))
+        return
+      }
+      let url = URL(fileURLWithPath: path)
+      guard FileManager.default.fileExists(atPath: path) else {
+        result(FlutterError(code: "file_missing", message: "The file no longer exists", details: nil))
+        return
+      }
+      switch call.method {
+      case "reveal":
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+        result(nil)
+      case "copyFile":
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        if pasteboard.writeObjects([url as NSURL]) {
+          result(nil)
+        } else {
+          result(FlutterError(code: "clipboard_failed", message: "Unable to copy the file", details: nil))
+        }
+      case "trash":
+        do {
+          try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+          result(nil)
+        } catch {
+          result(FlutterError(code: "trash_failed", message: error.localizedDescription, details: nil))
+        }
+      default: result(FlutterMethodNotImplemented)
+      }
+    }
   }
 }
 

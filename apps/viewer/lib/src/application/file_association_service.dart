@@ -16,18 +16,29 @@ class FileAssociationState {
   final Set<String> registered;
   final Set<String> defaults;
   bool get isPackaged => mode == 'msix';
+  bool get isMacOS => mode == 'macos';
 }
 
 class FileAssociationService {
-  const FileAssociationService();
+  const FileAssociationService({this.platform});
+  final TargetPlatform? platform;
+  bool get _mac =>
+      platform == null ? Platform.isMacOS : platform == TargetPlatform.macOS;
+  bool get isMacOS => _mac;
   static const channel = MethodChannel('shenview/file_associations');
-  bool get isSupported => Platform.isWindows;
+  static const macChannel = MethodChannel('shenview/mac_integration');
+  bool get isSupported =>
+      _mac ||
+      (platform == null
+          ? Platform.isWindows
+          : platform == TargetPlatform.windows);
 
   Future<FileAssociationState> read() async {
-    final data = await channel.invokeMapMethod<String, dynamic>(
-      'read',
-      FileAssociationFormats.all.toList(),
-    );
+    final data = await (_mac ? macChannel : channel)
+        .invokeMapMethod<String, dynamic>(
+          _mac ? 'associations' : 'read',
+          FileAssociationFormats.all.toList(),
+        );
     if (data == null) throw StateError('No file association state');
     final extensions = Map<Object?, Object?>.from(data['extensions'] as Map);
     final registered = <String>{};
@@ -48,7 +59,10 @@ class FileAssociationService {
     if (!FileAssociationFormats.all.containsAll(selected)) {
       throw ArgumentError.value(selected, 'selected', 'Unsupported file type');
     }
-    await channel.invokeMethod<void>('update', selected.toList()..sort());
+    await (_mac ? macChannel : channel).invokeMethod<void>(
+      _mac ? 'setDefaults' : 'update',
+      selected.toList()..sort(),
+    );
   }
 
   Future<void> openSettings() => channel.invokeMethod<void>('openSettings');

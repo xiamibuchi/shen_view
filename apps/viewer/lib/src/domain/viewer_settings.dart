@@ -69,6 +69,10 @@ class ViewerSettings {
     this.showThumbnailFileNames = true,
     this.thumbnailPrefetchMode = ThumbnailPrefetchMode.automatic,
     this.showBottomBar = true,
+    this.showThumbnails = true,
+    this.showInfoPanel = false,
+    this.showBorderlessInfoPanel = false,
+    this.borderless = false,
     this.showDirectoryPanel = true,
     this.pinDirectoryPanel = false,
     this.directoryPanelWidth = defaultDirectoryPanelWidth,
@@ -149,6 +153,10 @@ class ViewerSettings {
   final bool showThumbnailFileNames;
   final ThumbnailPrefetchMode thumbnailPrefetchMode;
   final bool showBottomBar;
+  final bool showThumbnails;
+  final bool showInfoPanel;
+  final bool showBorderlessInfoPanel;
+  final bool borderless;
   final bool showDirectoryPanel;
   final bool pinDirectoryPanel;
   final double directoryPanelWidth;
@@ -268,6 +276,10 @@ class ViewerSettings {
       comicUniformSize: settings['comicUniformSize'] != false,
       showThumbnailFileNames: settings['showThumbnailFileNames'] != false,
       showBottomBar: settings['showBottomBar'] != false,
+      showThumbnails: settings['showThumbnails'] != false,
+      showInfoPanel: settings['showInfoPanel'] == true,
+      showBorderlessInfoPanel: settings['showBorderlessInfoPanel'] == true,
+      borderless: settings['borderless'] == true,
       showDirectoryPanel: settings['showDirectoryPanel'] != false,
       pinDirectoryPanel: settings['pinDirectoryPanel'] == true,
       directoryPanelWidth: normalizeDirectoryPanelWidth(
@@ -371,6 +383,10 @@ class ViewerSettings {
     'comicUniformSize': comicUniformSize,
     'showThumbnailFileNames': showThumbnailFileNames,
     'showBottomBar': showBottomBar,
+    'showThumbnails': showThumbnails,
+    'showInfoPanel': showInfoPanel,
+    'showBorderlessInfoPanel': showBorderlessInfoPanel,
+    'borderless': borderless,
     'showDirectoryPanel': showDirectoryPanel,
     'pinDirectoryPanel': pinDirectoryPanel,
     'directoryPanelWidth': normalizeDirectoryPanelWidth(directoryPanelWidth),
@@ -469,6 +485,10 @@ class ViewerSettings {
     bool? comicUniformSize,
     bool? showThumbnailFileNames,
     bool? showBottomBar,
+    bool? showThumbnails,
+    bool? showInfoPanel,
+    bool? showBorderlessInfoPanel,
+    bool? borderless,
     bool? showDirectoryPanel,
     bool? pinDirectoryPanel,
     double? directoryPanelWidth,
@@ -526,6 +546,11 @@ class ViewerSettings {
       showThumbnailFileNames:
           showThumbnailFileNames ?? this.showThumbnailFileNames,
       showBottomBar: showBottomBar ?? this.showBottomBar,
+      showThumbnails: showThumbnails ?? this.showThumbnails,
+      showInfoPanel: showInfoPanel ?? this.showInfoPanel,
+      showBorderlessInfoPanel:
+          showBorderlessInfoPanel ?? this.showBorderlessInfoPanel,
+      borderless: borderless ?? this.borderless,
       showDirectoryPanel: showDirectoryPanel ?? this.showDirectoryPanel,
       pinDirectoryPanel: pinDirectoryPanel ?? this.pinDirectoryPanel,
       directoryPanelWidth: directoryPanelWidth ?? this.directoryPanelWidth,
@@ -589,6 +614,10 @@ class ViewerSettings {
       other.comicUniformSize == comicUniformSize &&
       other.showThumbnailFileNames == showThumbnailFileNames &&
       other.showBottomBar == showBottomBar &&
+      other.showThumbnails == showThumbnails &&
+      other.showInfoPanel == showInfoPanel &&
+      other.showBorderlessInfoPanel == showBorderlessInfoPanel &&
+      other.borderless == borderless &&
       other.showDirectoryPanel == showDirectoryPanel &&
       other.pinDirectoryPanel == pinDirectoryPanel &&
       other.directoryPanelWidth == directoryPanelWidth &&
@@ -647,6 +676,10 @@ class ViewerSettings {
     comicUniformSize,
     showThumbnailFileNames,
     showBottomBar,
+    showThumbnails,
+    showInfoPanel,
+    showBorderlessInfoPanel,
+    borderless,
     showDirectoryPanel,
     pinDirectoryPanel,
     directoryPanelWidth,

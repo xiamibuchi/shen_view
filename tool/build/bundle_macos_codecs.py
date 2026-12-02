@@ -53,8 +53,9 @@ def source_for(dependency, original):
     return path
 
 
-def copy_notices(app, source, imagemagick):
+def copy_notices(app, source, imagemagick, hdr):
     notices = app / "Contents/Resources/codecs/licenses"
+    shutil.copytree(hdr / "licenses/hdr", notices / "hdr", dirs_exist_ok=True)
     ffmpeg = notices / "ffmpeg"
     ffmpeg.mkdir(parents=True, exist_ok=True)
     for pattern in ("COPYING*", "LICENSE.md"):
@@ -83,6 +84,7 @@ def main():
     parser.add_argument("--app", type=Path, required=True)
     parser.add_argument("--ffmpeg", type=Path, required=True)
     parser.add_argument("--imagemagick", type=Path, required=True)
+    parser.add_argument("--hdr", type=Path, required=True)
     parser.add_argument("--archs", nargs="+", required=True)
     parser.add_argument("--min-os", required=True)
     parser.add_argument("--sign", default="-")
@@ -91,6 +93,7 @@ def main():
     app = args.app.resolve()
     ffmpeg = args.ffmpeg.resolve()
     imagemagick = args.imagemagick.resolve()
+    hdr = args.hdr.resolve()
     root = app / "Contents/MacOS/codecs"
     libraries = root / "lib"
     resources = app / "Contents/Resources/codecs"
@@ -126,6 +129,9 @@ def main():
     schedule(ffmpeg / "install/bin/ffmpeg", root / "ffmpeg/ffmpeg")
     schedule(ffmpeg / "install/bin/ffprobe", root / "ffmpeg/ffprobe")
     schedule(imagemagick / "bin/magick", root / "imagemagick/magick")
+    for helper in ("viewer_avif_animation", "viewer_raw", "viewer_gainmap",
+                   "viewer_heif_gainmap"):
+        schedule(hdr / "bin" / helper, root / helper)
     modules = imagemagick / "lib/ImageMagick/modules-Q16HDRI"
     required_coders = (
         "bmp", "dds", "dng", "exr", "gif", "hdr", "heic", "icon", "info",
@@ -195,7 +201,7 @@ def main():
                          "minimumMacOS": ".".join(map(str, minimum_os(target)))})
 
     source = ffmpeg / "source/ffmpeg-9.0.2"
-    copy_notices(app, source, imagemagick)
+    copy_notices(app, source, imagemagick, hdr)
     (resources / "manifest.json").write_text(json.dumps({"files": sorted(manifest,
         key=lambda entry: entry["path"])}, ensure_ascii=False, indent=2) + "\n")
     for entry in manifest:
@@ -211,12 +217,38 @@ def main():
                    "MAGICK_CONFIGURE_PATH": str(resources / "imagemagick"),
                    "MAGICK_CODER_MODULE_PATH": str(resources / "imagemagick/modules/coders"),
                    "MAGICK_FILTER_MODULE_PATH": str(resources / "imagemagick/modules/filters")}
+    for variable in ("DYLD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH", "MAGICK_HOME"):
+        environment.pop(variable, None)
     with tempfile.TemporaryDirectory() as smoke_directory:
         decoded = subprocess.run([str(root / "imagemagick/magick"), str(sample),
                                   "-depth", "8", "png32:-"], cwd=smoke_directory,
                                  env=environment, check=True, capture_output=True)
     if not decoded.stdout.startswith(b"\x89PNG\r\n\x1a\n"):
         raise RuntimeError("Bundled ImageMagick did not decode JPEG to PNG")
+    fixtures = sample.parent
+    with tempfile.TemporaryDirectory() as smoke_directory:
+        decoded = subprocess.run([str(root / "imagemagick/magick"),
+                                  str(fixtures / "format_static.jxl"),
+                                  "-resize", "64x64", "-depth", "8", "png32:-"],
+                                 cwd=smoke_directory, env=environment, check=True,
+                                 capture_output=True)
+        if not decoded.stdout.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise RuntimeError("Bundled ImageMagick did not decode JPEG XL")
+        for helper, arguments, header in (
+            ("viewer_raw", ["decode", str(fixtures / "raw_bayer_no_preview.dng"),
+                            "64", "64"], b"FVRAW16 "),
+            ("viewer_gainmap", ["decode", str(fixtures / "hdr_gain_map.jpg")],
+             b"FVGAIN32 "),
+            ("viewer_gainmap", ["decode", str(fixtures / "hdr_gain_map.avif")],
+             b"FVGAIN32 "),
+            ("viewer_heif_gainmap", ["decode", str(fixtures / "hdr_gain_map.heic")],
+             b"FVGAIN32 "),
+        ):
+            decoded = subprocess.run([str(root / helper), *arguments],
+                                     cwd=smoke_directory, env=environment, check=True,
+                                     capture_output=True, timeout=60)
+            if not decoded.stdout.startswith(header):
+                raise RuntimeError(f"Bundled {helper} did not decode {arguments[1]}")
     hdr_sample = Path(__file__).resolve().parents[2] / "apps/viewer/testdata/formats/hdr_gradient.exr"
     with tempfile.TemporaryDirectory() as smoke_directory:
         floated = subprocess.run([str(root / "imagemagick/magick"), str(hdr_sample),

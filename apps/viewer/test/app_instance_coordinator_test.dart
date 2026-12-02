@@ -91,6 +91,27 @@ void main() {
     expect(received, hasLength(7));
   });
 
+  test(
+    'explicit new windows bypass reuse without changing the saved mode',
+    () async {
+      final first = (await start())!;
+      final second = (await AppInstanceCoordinator.start(
+        config: config,
+        request: const AppLaunchRequest(),
+        forceNewWindow: true,
+      ))!;
+      instances.add(second);
+      expect(second, isNot(same(first)));
+      final received = <AppLaunchRequest>[];
+      first.attach(received.add);
+      second.attach(received.add);
+      final next = paths.join(root.path, 'next.png');
+      expect(await start([next]), isNull);
+      expect(received.single.paths, [next]);
+      expect((await config.readOrEmpty())['settings'], isNull);
+    },
+  );
+
   test('invalid local clients cannot inject file opens', () async {
     final first = (await start())!;
     final received = <AppLaunchRequest>[];

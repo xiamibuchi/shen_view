@@ -2,22 +2,32 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 
 class FileOperationService {
+  FileOperationService({TargetPlatform? platform})
+    : _platform = platform ?? defaultTargetPlatform;
+
+  final TargetPlatform _platform;
+  static const _macChannel = MethodChannel('shenview/file_operations');
   static const _nativeWindowsChannel = MethodChannel(
     'shenview/explorer_reveal',
   );
 
   Future<void> reveal(File file) async {
-    if (Platform.isWindows) {
+    if (_platform == TargetPlatform.macOS) {
+      await _macChannel.invokeMethod<void>('reveal', {
+        'path': file.absolute.path,
+      });
+      return;
+    }
+    if (_platform == TargetPlatform.windows) {
       final nativeResult = await _revealWithNativeWindows(file);
       if (nativeResult) return;
       await _launchExplorer(file);
       return;
     }
-    final result = Platform.isMacOS
-        ? await Process.run('/usr/bin/open', ['-R', file.path])
-        : await Process.run('xdg-open', [file.parent.path]);
+    final result = await Process.run('xdg-open', [file.parent.path]);
     if (result.exitCode != 0) {
       throw StateError(result.stderr.toString().trim());
     }
@@ -42,7 +52,13 @@ class FileOperationService {
   }
 
   Future<void> copyFile(File file) async {
-    if (!Platform.isWindows) {
+    if (_platform == TargetPlatform.macOS) {
+      await _macChannel.invokeMethod<void>('copyFile', {
+        'path': file.absolute.path,
+      });
+      return;
+    }
+    if (_platform != TargetPlatform.windows) {
       throw UnsupportedError('当前平台没有实现文件复制到系统剪贴板');
     }
     final encoded = base64Url.encode(utf8.encode(file.path));
@@ -72,7 +88,7 @@ $list.Add($path);
   }
 
   Future<void> moveToTrash(File file) async {
-    if (Platform.isWindows) {
+    if (_platform == TargetPlatform.windows) {
       final encoded = base64Url.encode(utf8.encode(file.path));
       final script = r'''
 $path = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:SHENVIEW_DELETE_PATH));
@@ -100,17 +116,10 @@ Add-Type -AssemblyName Microsoft.VisualBasic;
       }
       return;
     }
-    if (Platform.isMacOS) {
-      final escapedPath = file.path
-          .replaceAll(r'\', r'\\')
-          .replaceAll('"', r'\"');
-      final result = await Process.run('/usr/bin/osascript', [
-        '-e',
-        'tell application "Finder" to delete POSIX file "$escapedPath"',
-      ]);
-      if (result.exitCode != 0) {
-        throw StateError(_processErrorMessage(result));
-      }
+    if (_platform == TargetPlatform.macOS) {
+      await _macChannel.invokeMethod<void>('trash', {
+        'path': file.absolute.path,
+      });
       return;
     }
     throw UnsupportedError('当前平台没有实现回收站接口');

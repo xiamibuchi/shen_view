@@ -25,11 +25,17 @@ else()
   set(VIEWER_JPEG_LIBRARY "${CMAKE_BINARY_DIR}/viewer-jpeg/libjpeg.a")
 endif()
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/viewer-jpeg")
+set(viewer_jpeg_platform_args)
+if(APPLE)
+  list(APPEND viewer_jpeg_platform_args
+    "-DCMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}"
+    "-DCMAKE_OSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
+endif()
 ExternalProject_Add(viewer_jpeg_build
   SOURCE_DIR "${viewer_jpeg_SOURCE_DIR}"
   BINARY_DIR "${CMAKE_BINARY_DIR}/viewer-jpeg"
   DOWNLOAD_COMMAND ""
-  CMAKE_ARGS -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DWITH_CRT_DLL=ON -DWITH_SIMD=OFF -DWITH_TURBOJPEG=OFF -DCMAKE_BUILD_TYPE=Release
+  CMAKE_ARGS -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DWITH_CRT_DLL=ON -DWITH_SIMD=OFF -DWITH_TURBOJPEG=OFF -DCMAKE_BUILD_TYPE=Release ${viewer_jpeg_platform_args}
   BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --config Release --target jpeg-static --parallel 4
   INSTALL_COMMAND ""
   BUILD_BYPRODUCTS "${VIEWER_JPEG_LIBRARY}")
@@ -87,6 +93,13 @@ if(MSVC)
 endif()
 shenview_declare_dependency(ultrahdr)
 FetchContent_MakeAvailable(ultrahdr)
+if(APPLE)
+  # libultrahdr embeds imported libjpeg.a as an archive member, which Apple's
+  # linker rejects. JPEG already propagates through core's link dependencies.
+  get_target_property(viewer_uhdr_sources uhdr SOURCES)
+  list(REMOVE_ITEM viewer_uhdr_sources "$<TARGET_OBJECTS:viewer_jpeg_static>")
+  set_property(TARGET uhdr PROPERTY SOURCES "${viewer_uhdr_sources}")
+endif()
 if(MSVC)
   # Ultra HDR defaults static libraries to /MT; all helper libraries use /MD.
   set_target_properties(core image_io uhdr-static PROPERTIES

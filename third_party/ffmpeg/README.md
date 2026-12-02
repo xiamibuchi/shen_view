@@ -40,7 +40,7 @@ Windows 构建入口自动编译 helper，manifest.json 的 workerIdentity 单�
 其他平台可用 native/hdr_video/CMakeLists.txt 对接 pkg-config 中匹配的 FFmpeg 9 /
 libplacebo 7.387 组件；macOS 仍需完成下述依赖封装、签名和 Vulkan 实机验收。
 
-macOS 的音频输出接口使用 AVAudioEngine。Release 构建使用
+macOS 的音频输出接口使用 AVAudioEngine。Debug、Profile 和 Release 构建均使用
 `tool/build/build_ffmpeg_macos.sh` 按同一 profile 从锁定的 FFmpeg 9.0.2 源码
 编译 FFmpeg/FFprobe，`tool/build/bundle_macos_codecs.py` 递归收集动态库、
 改写 Mach-O 引用并逐项签名。组件位于 `Contents/MacOS/codecs/ffmpeg/`，

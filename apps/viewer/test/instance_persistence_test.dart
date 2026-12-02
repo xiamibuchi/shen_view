@@ -37,6 +37,33 @@ void main() {
     },
   );
 
+  test(
+    'thumbnail and borderless preferences survive reload independently',
+    () async {
+      final initial = await ViewerSettings.load(store: config);
+      expect(initial.showThumbnails, isTrue);
+      expect(initial.borderless, isFalse);
+      expect(initial.showInfoPanel, isFalse);
+      final changed = initial.copyWith(
+        showThumbnails: false,
+        borderless: true,
+        showInfoPanel: true,
+        showBorderlessInfoPanel: true,
+      );
+      await changed.save(store: config, previous: initial);
+      final restored = await ViewerSettings.load(store: config);
+      expect(restored, changed);
+      expect(restored.hashCode, changed.hashCode);
+      final normal = restored.copyWith(borderless: false);
+      await normal.save(store: config, previous: restored);
+      final reloaded = await ViewerSettings.load(store: config);
+      expect(reloaded.showThumbnails, isFalse);
+      expect(reloaded.borderless, isFalse);
+      expect(reloaded.showInfoPanel, isTrue);
+      expect(reloaded.showBorderlessInfoPanel, isTrue);
+    },
+  );
+
   test('stale windows preserve unrelated settings and future fields', () async {
     final a = await ViewerSettings.load(store: config);
     final b = await ViewerSettings.load(store: config);
