@@ -30,6 +30,11 @@ jobs:
       SHENVIEW_MAGICK: ${{ github.workspace }}/apps/viewer/build/macos/Build/Products/Release/ShenView.app/Contents/MacOS/codecs/imagemagick/magick
       SHENVIEW_FFMPEG: ${{ github.workspace }}/apps/viewer/build/macos/Build/Products/Release/ShenView.app/Contents/MacOS/codecs/ffmpeg/ffmpeg
       SHENVIEW_FFPROBE: ${{ github.workspace }}/apps/viewer/build/macos/Build/Products/Release/ShenView.app/Contents/MacOS/codecs/ffmpeg/ffprobe
+      SHENVIEW_RAW: ${{ github.workspace }}/apps/viewer/build/macos/Build/Products/Release/ShenView.app/Contents/MacOS/codecs/viewer_raw
+      SHENVIEW_GAINMAP: ${{ github.workspace }}/apps/viewer/build/macos/Build/Products/Release/ShenView.app/Contents/MacOS/codecs/viewer_gainmap
+      SHENVIEW_HEIF_GAINMAP: ${{ github.workspace }}/apps/viewer/build/macos/Build/Products/Release/ShenView.app/Contents/MacOS/codecs/viewer_heif_gainmap
+      SHENVIEW_AVIF_ANIMATION: ${{ github.workspace }}/apps/viewer/build/macos/Build/Products/Release/ShenView.app/Contents/MacOS/codecs/viewer_avif_animation
+      VK_DRIVER_FILES: ${{ github.workspace }}/apps/viewer/build/macos/Build/Products/Release/ShenView.app/Contents/Resources/codecs/vulkan/icd.d/MoltenVK_icd.json
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -44,7 +49,7 @@ jobs:
           cache: true
       - name: Install native build dependencies
         run: |
-          brew install cmake pkgconf dav1d zimg libplacebo vulkan-loader imagemagick-full
+          brew install cmake pkgconf dav1d zimg libplacebo vulkan-loader molten-vk imagemagick-full
           if ! command -v pod >/dev/null; then brew install cocoapods; fi
           flutter_bin=$(command -v flutter)
           echo "FLUTTER_ROOT=${flutter_bin%/bin/flutter}" >> "$GITHUB_ENV"
@@ -84,11 +89,14 @@ jobs:
           test -x "$SHENVIEW_MAGICK"
           test -x "$SHENVIEW_FFMPEG"
           test -x "$SHENVIEW_FFPROBE"
+          test -x "$SHENVIEW_GAINMAP"
+          test -f "$VK_DRIVER_FILES"
           cd apps/viewer
           flutter test --no-pub --reporter expanded 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/ci/tests.log"
       - name: Real app playback and viewer regression
         run: |
           cd apps/viewer
+          env -u VK_DRIVER_FILES -u VK_ICD_FILENAMES flutter test -d macos --no-pub integration_test/macos_vulkan_runtime_test.dart --dart-define=NATIVE_DECODER_FIXTURES="$GITHUB_WORKSPACE/apps/viewer/testdata/formats" 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/ci/vulkan-runtime.log"
           flutter test -d macos --no-pub integration_test/photo_media_playback_test.dart 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/ci/photo-media.log"
           flutter test -d macos --no-pub integration_test/viewer_regression_test.dart 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/ci/viewer-regression.log"
       - name: Package and verify app ZIP

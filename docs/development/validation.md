@@ -30,7 +30,7 @@ CI 可通过 -Mode Static 或 -Mode Test 分别执行静态检查或完整测试
 | SVG | test/svg_routing_test.dart、test/svg_widget_routing_test.dart、test/svg_fallback_test.dart、integration_test/svg_browser_test.dart |
 | 配置与多进程 | test/config_resilience_test.dart、test/windows_persistence_concurrency_test.dart、test/app_instance_coordinator_test.dart |
 | 界面与 IME | test/style_review_test.dart、test/settings_page_test.dart、integration_test/settings_ime_test.dart |
-| macOS 系统集成 | test/macos_integration_test.dart、test/system_share_service_test.dart、integration_test/macos_system_integration_test.dart |
+| macOS 系统集成 | test/macos_integration_test.dart、test/system_share_service_test.dart、integration_test/macos_system_integration_test.dart、integration_test/macos_vulkan_runtime_test.dart |
 
 macOS 文档类型声明与支持格式保持一致，修改格式清单后在 `apps/viewer/` 执行
 `dart run tool/macos_document_types.dart`，提交更新后的 Info.plist。测试会检查生成内容。

@@ -69,9 +69,10 @@ flutter pub get
 flutter run -d macos
 ```
 
+构建依赖使用 Homebrew 安装 `molten-vk` 和完整的 `imagemagick-full`。
 Debug、Profile 和 Release 使用相同的原生组件准备与打包入口：自动构建归档、SVG、
 AVIF 动画、RAW 和增益图 helper，以及锁定源码的 FFmpeg，并将完整 ImageMagick、
-FFmpeg、helper、依赖动态库和许可复制进应用及签名。首次构建需要下载和编译依赖；
+FFmpeg、helper、MoltenVK 驱动、依赖动态库和许可复制进应用及签名。首次构建需要下载和编译依赖；
 之后复用仓库根 `build/` 下的构建缓存。开发运行优先使用包内组件。
 
 照片视频和 HEIF 时序媒体测试需要 FFmpeg 9.0.2，并包含 zscale、libplacebo 滤镜。

@@ -7,6 +7,11 @@ script_directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
 app=$1
 magick=$(brew --prefix imagemagick-full)
+moltenvk=$(brew --prefix molten-vk)
+if [ ! -f "$moltenvk/lib/libMoltenVK.dylib" ]; then
+  echo 'molten-vk is required to bundle macOS Vulkan decoding' >&2
+  exit 1
+fi
 if [ ! -x "$magick/bin/magick" ]; then
   echo 'imagemagick-full is required to bundle macOS compatibility decoding' >&2
   exit 1
@@ -24,5 +29,5 @@ if [ "${CODE_SIGNING_ALLOWED:-YES}" = "NO" ] || [ -z "$identity" ]; then identit
 python3 "$script_directory/bundle_macos_codecs.py" \
   --app "$app" --ffmpeg "$native_build_root/ffmpeg/macos" \
   --hdr "$native_build_root/hdr-codecs" \
-  --imagemagick "$magick" --archs ${ARCHS:-$(uname -m)} \
+  --imagemagick "$magick" --moltenvk "$moltenvk" --archs ${ARCHS:-$(uname -m)} \
   --min-os "${MACOSX_DEPLOYMENT_TARGET:-15.0}" --sign "$identity"

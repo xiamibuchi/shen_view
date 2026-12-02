@@ -11,6 +11,16 @@ class AppDelegate: FlutterAppDelegate {
   private var pendingFiles: [String] = []
   private var dartReady = false
 
+  override init() {
+    super.init()
+    // Configure workers before Flutter creates its engine and caches the environment.
+    if getenv("VK_DRIVER_FILES") == nil && getenv("VK_ICD_FILENAMES") == nil,
+       let driver = Bundle.main.resourceURL?.appendingPathComponent("codecs/vulkan/icd.d/MoltenVK_icd.json"),
+       FileManager.default.fileExists(atPath: driver.path) {
+      setenv("VK_DRIVER_FILES", driver.path, 1)
+    }
+  }
+
   func registerInstanceChannel(on controller: FlutterViewController) {
     externalOpen = ExternalOpenBridge(controller: controller)
     fileOperations = FileOperationsBridge(controller: controller)

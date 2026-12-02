@@ -53,9 +53,13 @@ def source_for(dependency, original):
     return path
 
 
-def copy_notices(app, source, imagemagick, hdr):
+def copy_notices(app, source, imagemagick, hdr, moltenvk):
     notices = app / "Contents/Resources/codecs/licenses"
     shutil.copytree(hdr / "licenses/hdr", notices / "hdr", dirs_exist_ok=True)
+    vulkan = notices / "vulkan"
+    vulkan.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(moltenvk / "LICENSE", vulkan / "MoltenVK-LICENSE")
+    (vulkan / "SOURCES.txt").write_text("MoltenVK: https://github.com/KhronosGroup/MoltenVK\n")
     ffmpeg = notices / "ffmpeg"
     ffmpeg.mkdir(parents=True, exist_ok=True)
     for pattern in ("COPYING*", "LICENSE.md"):
@@ -85,6 +89,7 @@ def main():
     parser.add_argument("--ffmpeg", type=Path, required=True)
     parser.add_argument("--imagemagick", type=Path, required=True)
     parser.add_argument("--hdr", type=Path, required=True)
+    parser.add_argument("--moltenvk", type=Path, required=True)
     parser.add_argument("--archs", nargs="+", required=True)
     parser.add_argument("--min-os", required=True)
     parser.add_argument("--sign", default="-")
@@ -94,6 +99,7 @@ def main():
     ffmpeg = args.ffmpeg.resolve()
     imagemagick = args.imagemagick.resolve()
     hdr = args.hdr.resolve()
+    moltenvk = args.moltenvk.resolve()
     root = app / "Contents/MacOS/codecs"
     libraries = root / "lib"
     resources = app / "Contents/Resources/codecs"
@@ -106,7 +112,7 @@ def main():
             raise RuntimeError(f"{binary} requires macOS {minimum_os(binary)} "
                                f"but the app targets {args.min_os}")
     for managed in (root / "ffmpeg", root / "imagemagick", libraries,
-                    resources / "imagemagick"):
+                    resources / "imagemagick", resources / "vulkan"):
         if managed.exists():
             shutil.rmtree(managed)
     libraries.mkdir(parents=True, exist_ok=True)
@@ -129,6 +135,12 @@ def main():
     schedule(ffmpeg / "install/bin/ffmpeg", root / "ffmpeg/ffmpeg")
     schedule(ffmpeg / "install/bin/ffprobe", root / "ffmpeg/ffprobe")
     schedule(imagemagick / "bin/magick", root / "imagemagick/magick")
+    schedule(moltenvk / "lib/libMoltenVK.dylib", libraries / "libMoltenVK.dylib")
+    driver = resources / "vulkan/icd.d/MoltenVK_icd.json"
+    driver.parent.mkdir(parents=True, exist_ok=True)
+    icd = json.loads((moltenvk / "etc/vulkan/icd.d/MoltenVK_icd.json").read_text())
+    icd["ICD"]["library_path"] = os.path.relpath(libraries / "libMoltenVK.dylib", driver.parent)
+    driver.write_text(json.dumps(icd, indent=2) + "\n")
     for helper in ("viewer_avif_animation", "viewer_raw", "viewer_gainmap",
                    "viewer_heif_gainmap"):
         schedule(hdr / "bin" / helper, root / helper)
@@ -201,7 +213,7 @@ def main():
                          "minimumMacOS": ".".join(map(str, minimum_os(target)))})
 
     source = ffmpeg / "source/ffmpeg-9.0.2"
-    copy_notices(app, source, imagemagick, hdr)
+    copy_notices(app, source, imagemagick, hdr, moltenvk)
     (resources / "manifest.json").write_text(json.dumps({"files": sorted(manifest,
         key=lambda entry: entry["path"])}, ensure_ascii=False, indent=2) + "\n")
     for entry in manifest:
@@ -219,6 +231,10 @@ def main():
                    "MAGICK_FILTER_MODULE_PATH": str(resources / "imagemagick/modules/filters")}
     for variable in ("DYLD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH", "MAGICK_HOME"):
         environment.pop(variable, None)
+    for variable in list(environment):
+        if variable.startswith("VK_"):
+            environment.pop(variable)
+    environment["VK_DRIVER_FILES"] = str(driver)
     with tempfile.TemporaryDirectory() as smoke_directory:
         decoded = subprocess.run([str(root / "imagemagick/magick"), str(sample),
                                   "-depth", "8", "png32:-"], cwd=smoke_directory,
@@ -266,6 +282,21 @@ def main():
                             capture_output=True)
     if "hevc" not in probed.stdout.decode():
         raise RuntimeError("Bundled FFprobe did not read HEIF video")
+    with tempfile.TemporaryDirectory() as smoke_directory:
+        vulkan_environment = {**environment, "HOME": smoke_directory}
+        frame = subprocess.run([str(root / "ffmpeg/ffmpeg"), "-v", "error", "-nostdin",
+                                "-threads", "2", "-i", str(fixtures / "hdr_dovi_p81.hevc"),
+                                "-map", "0:v:0", "-vf",
+                                "libplacebo=w=384:h=192:apply_dolbyvision=1:format=rgba64le:"
+                                "colorspace=0:color_primaries=9:color_trc=16:range=2:"
+                                "tonemapping=clip:peak_detect=0", "-frames:v", "1", "-an",
+                                "-c:v", "rawvideo", "-pix_fmt", "rgba64le", "-f", "rawvideo", "pipe:1"],
+                               cwd=smoke_directory, env=vulkan_environment,
+                               capture_output=True, timeout=60)
+        if frame.returncode:
+            raise RuntimeError("Bundled Vulkan decoder failed: " + frame.stderr.decode(errors="replace"))
+        if len(frame.stdout) != 384 * 192 * 8:
+            raise RuntimeError("Bundled MoltenVK did not decode the Dolby Vision frame")
     print(f"Bundled {len(manifest)} macOS codec binaries and libraries")
 
 

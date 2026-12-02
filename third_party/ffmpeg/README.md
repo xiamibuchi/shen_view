@@ -47,7 +47,9 @@ macOS 的音频输出接口使用 AVAudioEngine。Debug、Profile 和 Release �
 依赖库位于 `Contents/MacOS/codecs/lib/`。打包验证拒绝缺少架构切片、
 高于应用目标版本的依赖，以及残留的 Homebrew 动态库引用。FFmpeg 源码被锁定，
 构建机提供的其他动态依赖仍需按目标架构和最低系统版本准备。正式分发还需
-补全这些依赖的许可证、签署与公证，并验收 libplacebo 的 MoltenVK 路径。
+补全这些依赖的许可证、签署与公证。macOS 同包携带 MoltenVK 及其许可证，ICD 清单使用
+相对路径定位包内驱动。启动应用时设置工作进程的驱动清单，保留显式的 Vulkan 环境覆盖；
+构建烟测使用包内驱动解码 Dolby Vision 样本，不依赖构建机注册的 ICD。
 
 已知边界：不是所有 HEIF 文件内的多张图片都有时间轴；只有时序轨才作为动画。
 辅助轨依据 auxl/thmb 引用和 auxi 类型区分，透明度序列才与主序列合成；深度图不播放。
