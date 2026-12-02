@@ -284,7 +284,7 @@ def main():
         raise RuntimeError("Bundled FFprobe did not read HEIF video")
     with tempfile.TemporaryDirectory() as smoke_directory:
         vulkan_environment = {**environment, "HOME": smoke_directory}
-        frame = subprocess.run([str(root / "ffmpeg/ffmpeg"), "-v", "error", "-nostdin",
+        frame = subprocess.run([str(root / "ffmpeg/ffmpeg"), "-v", "verbose", "-nostdin",
                                 "-threads", "2", "-i", str(fixtures / "hdr_dovi_p81.hevc"),
                                 "-map", "0:v:0", "-vf",
                                 "libplacebo=w=384:h=192:apply_dolbyvision=1:format=rgba64le:"
@@ -294,7 +294,10 @@ def main():
                                cwd=smoke_directory, env=vulkan_environment,
                                capture_output=True, timeout=60)
         if frame.returncode:
-            raise RuntimeError("Bundled Vulkan decoder failed: " + frame.stderr.decode(errors="replace"))
+            stderr = frame.stderr.decode(errors="replace").strip() or "(empty)"
+            raise RuntimeError(
+                f"Bundled Vulkan decoder failed: returncode={frame.returncode}, "
+                f"output_bytes={len(frame.stdout)}\nstderr:\n{stderr}")
         if len(frame.stdout) != 384 * 192 * 8:
             raise RuntimeError("Bundled MoltenVK did not decode the Dolby Vision frame")
     print(f"Bundled {len(manifest)} macOS codec binaries and libraries")

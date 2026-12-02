@@ -67,6 +67,8 @@ jobs:
           cmake --version > artifacts/ci/cmake.txt
           brew list --versions > artifacts/ci/homebrew-packages.txt
           git rev-parse HEAD > artifacts/ci/source-sha.txt
+      - name: Verify runner Metal compute
+        run: swift tool/check/macos_metal_smoke.swift 2>&1 | tee artifacts/ci/metal-compute.log
       - name: Prepare dependencies and generated source
         run: |
           cd apps/viewer
