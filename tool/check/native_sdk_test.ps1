@@ -15,6 +15,7 @@ function Reject([scriptblock]$Action) {
   Assert $failed "invalid input was accepted"
 }
 try {
+  Assert ((Get-NativeSdkRecipeKey) -ceq (Get-NativeSdkLock).recipeSha256) "repository recipe differs from SDK lock"
   [IO.Directory]::CreateDirectory((Join-Path $testRoot "repo/third_party/native-sdk")) | Out-Null
   $RepositoryRoot = Join-Path $testRoot "repo"
   $NativeBuildRoot = Join-Path $testRoot "build"
