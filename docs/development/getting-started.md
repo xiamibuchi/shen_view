@@ -61,22 +61,27 @@ flutter run -d windows
 
 macOS 0.2 的目标为 macOS 15 及以上、Apple 芯片（arm64）；不构建 Intel 版本。
 
-先按[归档 helper](../../native/archive_helper/README.md)、[SVG 构建](../architecture/svg-rendering.md#构建与运行)
-和 [HDR 构建](../../native/hdr_codecs/README.md)准备原生组件，然后在 `apps/viewer/` 中运行：
+先安装 CMake、`pkgconf`、`dav1d`、`zimg`、`libplacebo`、`vulkan-loader` 和
+`imagemagick-full`，然后在 `apps/viewer/` 中运行：
 
 ```sh
 flutter pub get
 flutter run -d macos
 ```
 
+构建依赖使用 Homebrew 安装 `molten-vk` 和完整的 `imagemagick-full`。
+Debug、Profile 和 Release 使用相同的原生组件准备与打包入口：自动构建归档、SVG、
+AVIF 动画、RAW 和增益图 helper，以及锁定源码的 FFmpeg，并将完整 ImageMagick、
+FFmpeg、helper、MoltenVK 驱动、依赖动态库和许可复制进应用及签名。首次构建需要下载和编译依赖；
+之后复用仓库根 `build/` 下的构建缓存。开发运行优先使用包内组件。
+
 照片视频和 HEIF 时序媒体测试需要 FFmpeg 9.0.2，并包含 zscale、libplacebo 滤镜。
 可用 `SHENVIEW_FFMPEG`、`SHENVIEW_FFPROBE` 指向本机完整构建；开发环境也会查找
-Homebrew 的 `ffmpeg-full`。Release 构建使用
+Homebrew 的 `ffmpeg-full`。应用构建使用
 `tool/build/build_ffmpeg_macos.sh` 从锁定源码编译精简播放组件，
 `tool/build/bundle_macos_codecs.sh` 将 FFmpeg、ImageMagick、动态库及解码模块
 复制进应用并签名；不会复制 Homebrew 的完整 FFmpeg 可执行文件。
-构建机需要 `pkgconf`、`dav1d`、`zimg`、`libplacebo`、
-`vulkan-loader` 和 `imagemagick-full`。打包时会检查每个组件的 CPU 架构和
+打包时会检查每个组件的 CPU 架构和
 最低 macOS 版本；依赖不覆盖目标平台时构建失败。
 构建约束见 [FFmpeg 播放组件](../../third_party/ffmpeg/README.md)。
 

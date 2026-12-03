@@ -64,7 +64,7 @@ void main() {
   );
 
   final binding = TestDefaultBinaryMessengerBinding.instance;
-  const service = FileAssociationService();
+  const service = FileAssociationService(platform: TargetPlatform.windows);
   final calls = <MethodCall>[];
   var mode = 'portable';
   var registered = <String>{'jpg', 'png'};
@@ -142,7 +142,7 @@ void main() {
             const Scaffold(
               body: RepaintBoundary(
                 key: ValueKey('capture'),
-                child: FileAssociationsDialog(),
+                child: FileAssociationsDialog(service: service),
               ),
             ),
       );

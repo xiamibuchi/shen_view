@@ -208,6 +208,8 @@ class MainFlutterWindow: NSWindow {
   private var hdrDisplay: NativeHdrDisplay?
   private var systemResourceChannel: FlutterMethodChannel?
   private var materialEffectsChannel: FlutterMethodChannel?
+  private var windowControlsChannel: FlutterMethodChannel?
+  private var windowControlsVisible = true
 
   deinit { imageDecodeQueue.stop() }
 
@@ -222,8 +224,49 @@ class MainFlutterWindow: NSWindow {
     registerNativeImageDecoder(on: flutterViewController)
     registerSystemResources(on: flutterViewController)
     registerMaterialEffects(on: flutterViewController)
+    registerWindowControls(on: flutterViewController)
     hdrDisplay = NativeHdrDisplay(controller: flutterViewController)
     super.awakeFromNib()
+  }
+
+  private func registerWindowControls(on controller: FlutterViewController) {
+    let channel = FlutterMethodChannel(name: "shenview/window_controls",
+                                      binaryMessenger: controller.engine.binaryMessenger)
+    windowControlsChannel = channel
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else { result(nil); return }
+      guard call.method == "setVisible", let visible = call.arguments as? Bool else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      self.windowControlsVisible = visible
+      self.layoutWindowControls()
+      result(nil)
+    }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(windowControlsResized),
+      name: NSWindow.didResizeNotification, object: self)
+  }
+
+  @objc private func windowControlsResized(_ notification: Notification) {
+    layoutWindowControls()
+  }
+
+  private func layoutWindowControls() {
+    guard let content = contentView,
+          let close = standardWindowButton(.closeButton),
+          let container = close.superview else { return }
+    // window_manager hides this ancestor in frameless mode; expose it only
+    // while the floating toolbar is visible.
+    container.superview?.isHidden = !windowControlsVisible
+    for kind: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
+      guard let button = standardWindowButton(kind) else { continue }
+      button.isHidden = !windowControlsVisible
+      let contentY = content.isFlipped ? 22.0 : content.bounds.height - 22.0
+      let centerY = container.convert(NSPoint(x: 0, y: contentY), from: content).y
+      button.setFrameOrigin(NSPoint(x: button.frame.origin.x,
+                                    y: centerY - button.frame.height / 2))
+    }
   }
 
   private func registerMaterialEffects(on controller: FlutterViewController) {
@@ -404,8 +447,6 @@ class MainFlutterWindow: NSWindow {
         : CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
       guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: preserveHdr ? 32 : 8, bytesPerRow: width * bytesPerPixel, space: colorSpace, bitmapInfo: bitmapInfo) else { return false }
       if cancelled() { return false }
-      context.translateBy(x: 0, y: CGFloat(height))
-      context.scaleBy(x: 1, y: -1)
       context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
       return true
     }

@@ -57,6 +57,7 @@ class AppInstanceCoordinator {
     required AppConfigStore config,
     required AppLaunchRequest request,
     Future<void> Function(int processId)? allowActivation,
+    bool forceNewWindow = false,
   }) async {
     final root = Directory('${config.filePath}.instances');
     return ProcessFileLock.run(
@@ -66,7 +67,7 @@ class AppInstanceCoordinator {
         final settings = saved['settings'];
         final multi =
             settings is Map && settings['instanceMode'] == 'multiProcess';
-        if (!multi) {
+        if (!multi && !forceNewWindow) {
           final records = <File>[];
           await for (final entity in root.list(followLinks: false)) {
             if (entity is File && entity.path.endsWith('.json')) {

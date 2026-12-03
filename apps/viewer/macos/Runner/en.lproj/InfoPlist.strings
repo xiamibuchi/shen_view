@@ -1,2 +1,3 @@
 "CFBundleDisplayName" = "ShenView";
 "CFBundleName" = "ShenView";
+"NSAppleEventsUsageDescription" = "Read sorting settings from an open Finder list window when you select Folder order. If access is denied or no supported view is open, directory order is used.";

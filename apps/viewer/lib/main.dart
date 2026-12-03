@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'l10n/app_localizations.dart';
@@ -28,6 +29,11 @@ export 'src/presentation/components/form_components.dart';
 
 Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isMacOS) {
+    // ShenView runs without App Sandbox; file_picker otherwise requires
+    // sandbox-only file access entitlements before showing any panel.
+    await FilePicker.skipEntitlementsChecks();
+  }
   await windowManager.ensureInitialized();
   const themeDemoBuild = bool.fromEnvironment(
     'SHENVIEW_THEME_DEMO',
@@ -64,6 +70,9 @@ Future<void> main(List<String> arguments) async {
         config: store,
         request: request,
         allowActivation: DesktopInstancePlatform.allowActivation,
+        forceNewWindow: arguments
+            .takeWhile((argument) => argument != '--')
+            .contains('--new-window'),
       );
       if (instances == null) {
         // Let the desktop runner release its engine and platform resources.

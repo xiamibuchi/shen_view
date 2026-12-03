@@ -1,14 +1,15 @@
 function validateGate(needs) {
-  for (const name of ['plan', 'commits']) {
-    if (needs[name]?.result !== 'success') throw new Error(`${name} must succeed`);
+  if (needs.plan?.result !== 'success') throw new Error('plan must succeed');
+  const outputs = needs.plan.outputs ?? {};
+  for (const name of ['quick_required', 'windows_required', 'macos_required', 'commit_compat_required']) {
+    if (!['true', 'false'].includes(outputs[name])) throw new Error(`Missing CI plan: ${name}`);
   }
-  const windowsRequired = needs.plan.outputs?.windows_required;
-  const macosRequired = needs.plan.outputs?.macos_required;
-  if (!['true', 'false'].includes(windowsRequired) ||
-      !['true', 'false'].includes(macosRequired) ||
-      windowsRequired !== macosRequired) throw new Error('Missing CI plan');
-  const expected = windowsRequired === 'true' ? 'success' : 'skipped';
+  if (outputs.commit_compat_required === 'true' &&
+      (outputs.windows_required !== 'true' || outputs.macos_required !== 'true')) {
+    throw new Error('Commit compatibility requires both platforms');
+  }
   for (const name of ['quick', 'windows', 'macos']) {
+    const expected = outputs[`${name}_required`] === 'true' ? 'success' : 'skipped';
     if (needs[name]?.result !== expected) throw new Error(`${name} result must be ${expected}`);
   }
 }

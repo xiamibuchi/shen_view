@@ -20,6 +20,7 @@
 - [信息面板与直方图](guide/histogram.md)
 - [打开、最近记录、窗口与文件操作](guide/window-and-file-operations.md)
 - [实例模式](guide/multi-instance.md)
+- [macOS 系统集成](guide/macos-integration.md)
 
 ## 技术实现
 

@@ -15,6 +15,9 @@ on:
       static-checked:
         type: boolean
         default: false
+      commit-compat:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -59,6 +62,10 @@ jobs:
           fetch-depth: 0
           lfs: true
           persist-credentials: false
+      - name: Test commit validator and hooks on Windows
+        if: inputs.commit-compat
+        shell: bash
+        run: sh tool/check/commit_message_test.sh
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           flutter-version: '3.47.9'
@@ -147,6 +154,12 @@ jobs:
         with:
           name: ${{ inputs.artifact-name }}-native-ffmpeg
           path: artifacts/sdk-candidate
+      - name: Restore dependency SDK cache
+        id: sdk-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          key: windows-dependency-sdk-v1-${{ hashFiles('third_party/native-sdk.lock.json', 'third_party/native-sdk/**', 'tool/build/native_sdk.ps1') }}
+          path: build/native-sdk
       - name: Restore and verify dependency SDK
         env:
           SDK_CANDIDATE: ${{ needs.sdk-plan.outputs.build }}
@@ -156,6 +169,34 @@ jobs:
           } else {
             ./tool/ci/native-sdk.ps1
           }
+      - name: Save verified dependency SDK
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          key: ${{ steps.sdk-cache.outputs.cache-primary-key }}
+          path: build/native-sdk
+      - name: Identify native build caches
+        id: native-keys
+        run: ./tool/ci/native-cache.ps1 -Action Keys
+      - name: Restore HDR helpers
+        id: hdr-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          key: ${{ steps.native-keys.outputs.hdr }}
+          path: |
+            build/hdr-codecs/bin
+            build/hdr-codecs/licenses
+            build/hdr-codecs/cache-manifest.json
+      - name: Restore FFmpeg runtime and link inputs
+        id: ffmpeg-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          key: ${{ steps.native-keys.outputs.ffmpeg }}
+          path: |
+            build/ffmpeg/windows-x64/runtime
+            build/ffmpeg/windows-x64/install
+            build/ffmpeg/windows-x64/sysroot
+            build/ffmpeg/windows-x64/cache-manifest.json
       - name: Prepare dependencies and generated source
         env:
           CI_BASE_SHA: ${{ inputs.base-sha }}
@@ -166,6 +207,27 @@ jobs:
         run: |
           & ./tool/ci/windows.ps1 -Phase Build *>&1 | Tee-Object -FilePath (Join-Path $env:GITHUB_WORKSPACE 'artifacts/ci/build.log')
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Verify native build outputs
+        run: ./tool/ci/native-cache.ps1 -Action Verify
+      - name: Save verified HDR helpers
+        if: steps.hdr-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          key: ${{ steps.hdr-cache.outputs.cache-primary-key }}
+          path: |
+            build/hdr-codecs/bin
+            build/hdr-codecs/licenses
+            build/hdr-codecs/cache-manifest.json
+      - name: Save verified FFmpeg runtime and link inputs
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          key: ${{ steps.ffmpeg-cache.outputs.cache-primary-key }}
+          path: |
+            build/ffmpeg/windows-x64/runtime
+            build/ffmpeg/windows-x64/install
+            build/ffmpeg/windows-x64/sysroot
+            build/ffmpeg/windows-x64/cache-manifest.json
       - name: Save verified downloads
         if: steps.downloads-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4

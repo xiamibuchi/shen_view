@@ -17,6 +17,14 @@ else()
   include("${CMAKE_CURRENT_LIST_DIR}/../../third_party/native-sdk/hdr-dependencies.cmake")
 endif()
 
+if(APPLE AND NOT SHENVIEW_AVIF_ONLY)
+  # Apple's linker rejects the nested libjpeg.a archive in libultrahdr.
+  # Keep this adjustment outside the locked Windows dependency recipe.
+  get_target_property(viewer_uhdr_sources uhdr SOURCES)
+  list(REMOVE_ITEM viewer_uhdr_sources "$<TARGET_OBJECTS:viewer_jpeg_static>")
+  set_property(TARGET uhdr PROPERTY SOURCES "${viewer_uhdr_sources}")
+endif()
+
 add_executable(viewer_avif_animation avif_animation_main.cpp)
 target_link_libraries(viewer_avif_animation PRIVATE avif viewer_lcms)
 if(MSVC)

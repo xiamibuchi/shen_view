@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
+import 'package:flutter/services.dart';
 
 abstract interface class FolderOrderProvider {
   const FolderOrderProvider();
@@ -58,6 +61,19 @@ if ($candidates.Count -gt 0) {
 
   @override
   Future<List<String>?> orderFor(String folderPath) async {
+    if (Platform.isMacOS) {
+      try {
+        return await const MethodChannel('shenview/mac_integration')
+            .invokeListMethod<String>('finderOrder', folderPath)
+            .timeout(const Duration(seconds: 5));
+      } on PlatformException {
+        return null;
+      } on MissingPluginException {
+        return null;
+      } on TimeoutException {
+        return null;
+      }
+    }
     if (!Platform.isWindows) return null;
     try {
       final result = await Process.run(

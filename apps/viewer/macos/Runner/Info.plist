@@ -23,19 +23,476 @@
 	</array>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
+	<!-- Generated document types: tool/macos_document_types.dart -->
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
-			<key>CFBundleTypeName</key>
-			<string>ICO Image</string>
-			<key>CFBundleTypeRole</key>
-			<string>Viewer</string>
-			<key>LSHandlerRank</key>
-			<string>Alternate</string>
-			<key>LSItemContentTypes</key>
-			<array><string>com.microsoft.ico</string></array>
+			<key>CFBundleTypeName</key><string>JPG file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>jpg</string><string>jpeg</string><string>jpe</string></array>
+			<key>LSItemContentTypes</key><array><string>public.jpeg</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>JFIF file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>jfif</string></array>
+			<key>LSItemContentTypes</key><array><string>app.shenview.jfif</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>PNG file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>png</string></array>
+			<key>LSItemContentTypes</key><array><string>public.png</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>APNG file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>apng</string></array>
+			<key>LSItemContentTypes</key><array><string>app.shenview.apng</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>GIF file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>gif</string></array>
+			<key>LSItemContentTypes</key><array><string>com.compuserve.gif</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>WEBP file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>webp</string></array>
+			<key>LSItemContentTypes</key><array><string>org.webmproject.webp</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>BMP file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>bmp</string></array>
+			<key>LSItemContentTypes</key><array><string>com.microsoft.bmp</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>DDS file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>dds</string></array>
+			<key>LSItemContentTypes</key><array><string>com.microsoft.dds</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>ICO file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>ico</string></array>
+			<key>LSItemContentTypes</key><array><string>com.microsoft.ico</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>TIF file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>tif</string><string>tiff</string></array>
+			<key>LSItemContentTypes</key><array><string>public.tiff</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>HEIC file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>heic</string></array>
+			<key>LSItemContentTypes</key><array><string>public.heic</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>HEIF file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>heif</string><string>hif</string></array>
+			<key>LSItemContentTypes</key><array><string>public.heif</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>HEICS file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>heics</string></array>
+			<key>LSItemContentTypes</key><array><string>public.heics</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>HEIFS file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>heifs</string></array>
+			<key>LSItemContentTypes</key><array><string>public.heifs</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>AVIF file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>avif</string></array>
+			<key>LSItemContentTypes</key><array><string>public.avif</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>AVIS file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>avis</string></array>
+			<key>LSItemContentTypes</key><array><string>app.shenview.avis</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>JXL file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>jxl</string></array>
+			<key>LSItemContentTypes</key><array><string>public.jpeg-xl</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>PSD file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>psd</string></array>
+			<key>LSItemContentTypes</key><array><string>com.adobe.photoshop-image</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>SVG file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>svg</string></array>
+			<key>LSItemContentTypes</key><array><string>public.svg-image</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>CR2 file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>cr2</string></array>
+			<key>LSItemContentTypes</key><array><string>com.canon.cr2-raw-image</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>NEF file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>nef</string></array>
+			<key>LSItemContentTypes</key><array><string>com.nikon.raw-image</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>ARW file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>arw</string></array>
+			<key>LSItemContentTypes</key><array><string>com.sony.arw-raw-image</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>DNG file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>dng</string></array>
+			<key>LSItemContentTypes</key><array><string>com.adobe.raw-image</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>EXR file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>exr</string></array>
+			<key>LSItemContentTypes</key><array><string>com.ilm.openexr-image</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>HDR file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>hdr</string></array>
+			<key>LSItemContentTypes</key><array><string>public.radiance</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>ZIP file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>zip</string></array>
+			<key>LSItemContentTypes</key><array><string>public.zip-archive</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>RAR file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>rar</string></array>
+			<key>LSItemContentTypes</key><array><string>com.rarlab.rar-archive</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>7Z file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>7z</string></array>
+			<key>LSItemContentTypes</key><array><string>org.7-zip.7-zip-archive</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>TAR file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>tar</string></array>
+			<key>LSItemContentTypes</key><array><string>public.tar-archive</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>CBZ file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>cbz</string></array>
+			<key>LSItemContentTypes</key><array><string>com.shenview.cbz</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>CBR file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>cbr</string></array>
+			<key>LSItemContentTypes</key><array><string>com.shenview.cbr</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>CB7 file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>cb7</string></array>
+			<key>LSItemContentTypes</key><array><string>com.shenview.cb7</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key><string>CBT file</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>CFBundleTypeExtensions</key><array><string>cbt</string></array>
+			<key>LSItemContentTypes</key><array><string>com.shenview.cbt</string></array>
 		</dict>
 	</array>
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key><string>public.jpeg</string>
+			<key>UTTypeConformsTo</key><array><string>public.image</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>jpg</string><string>jpeg</string><string>jpe</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>app.shenview.jfif</string>
+			<key>UTTypeConformsTo</key><array><string>public.jpeg</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>jfif</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>public.png</string>
+			<key>UTTypeConformsTo</key><array><string>public.image</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>png</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>app.shenview.apng</string>
+			<key>UTTypeConformsTo</key><array><string>public.png</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>apng</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>com.compuserve.gif</string>
+			<key>UTTypeConformsTo</key><array><string>public.image</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>gif</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>org.webmproject.webp</string>
+			<key>UTTypeConformsTo</key><array><string>public.image</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>webp</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>com.microsoft.bmp</string>
+			<key>UTTypeConformsTo</key><array><string>public.image</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>bmp</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>com.microsoft.dds</string>
+			<key>UTTypeConformsTo</key><array><string>public.image</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>dds</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>com.microsoft.ico</string>
+			<key>UTTypeConformsTo</key><array><string>public.image</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>ico</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>public.tiff</string>
+			<key>UTTypeConformsTo</key><array><string>public.image</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>tif</string><string>tiff</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>public.heic</string>
+			<key>UTTypeConformsTo</key><array><string>public.image</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>heic</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>public.heif</string>
+			<key>UTTypeConformsTo</key><array><string>public.image</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>heif</string><string>hif</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>public.heics</string>
+			<key>UTTypeConformsTo</key><array><string>public.image</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>heics</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>public.heifs</string>
+			<key>UTTypeConformsTo</key><array><string>public.image</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>heifs</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>public.avif</string>
+			<key>UTTypeConformsTo</key><array><string>public.image</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>avif</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>app.shenview.avis</string>
+			<key>UTTypeConformsTo</key><array><string>public.avif</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>avis</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>public.jpeg-xl</string>
+			<key>UTTypeConformsTo</key><array><string>public.image</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>jxl</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>com.adobe.photoshop-image</string>
+			<key>UTTypeConformsTo</key><array><string>public.image</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>psd</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>public.svg-image</string>
+			<key>UTTypeConformsTo</key><array><string>public.image</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>svg</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>com.canon.cr2-raw-image</string>
+			<key>UTTypeConformsTo</key><array><string>public.camera-raw-image</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>cr2</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>com.nikon.raw-image</string>
+			<key>UTTypeConformsTo</key><array><string>public.camera-raw-image</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>nef</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>com.sony.arw-raw-image</string>
+			<key>UTTypeConformsTo</key><array><string>public.camera-raw-image</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>arw</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>com.adobe.raw-image</string>
+			<key>UTTypeConformsTo</key><array><string>public.camera-raw-image</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>dng</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>com.ilm.openexr-image</string>
+			<key>UTTypeConformsTo</key><array><string>public.image</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>exr</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>public.radiance</string>
+			<key>UTTypeConformsTo</key><array><string>public.image</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>hdr</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>public.zip-archive</string>
+			<key>UTTypeConformsTo</key><array><string>public.archive</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>zip</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>com.rarlab.rar-archive</string>
+			<key>UTTypeConformsTo</key><array><string>public.archive</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>rar</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>org.7-zip.7-zip-archive</string>
+			<key>UTTypeConformsTo</key><array><string>public.archive</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>7z</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>public.tar-archive</string>
+			<key>UTTypeConformsTo</key><array><string>public.archive</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>tar</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>com.shenview.cbz</string>
+			<key>UTTypeConformsTo</key><array><string>public.zip-archive</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>cbz</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>com.shenview.cbr</string>
+			<key>UTTypeConformsTo</key><array><string>com.rarlab.rar-archive</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>cbr</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>com.shenview.cb7</string>
+			<key>UTTypeConformsTo</key><array><string>org.7-zip.7-zip-archive</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>cb7</string></array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>com.shenview.cbt</string>
+			<key>UTTypeConformsTo</key><array><string>public.tar-archive</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>cbt</string></array>
+			</dict>
+		</dict>
+	</array>
+	<!-- End generated document types -->
 	<key>CFBundleShortVersionString</key>
 	<string>$(FLUTTER_BUILD_NAME)</string>
 	<key>CFBundleVersion</key>
@@ -44,6 +501,8 @@
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>$(PRODUCT_COPYRIGHT)</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Read the sorting settings of an open Finder window when you select file system order.</string>
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>

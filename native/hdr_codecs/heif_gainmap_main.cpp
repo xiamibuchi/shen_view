@@ -44,7 +44,11 @@ class Heif {
       if (module) break;
     }
 #else
+#ifdef __APPLE__
+    module = dlopen("@executable_path/lib/libheif.1.dylib", RTLD_NOW | RTLD_LOCAL);
+#endif
     for (const auto* path : {"libheif.dylib", "libheif.so.1", "/opt/homebrew/lib/libheif.dylib"}) {
+      if (module) break;
       module = dlopen(path, RTLD_NOW | RTLD_LOCAL);
       if (module) break;
     }

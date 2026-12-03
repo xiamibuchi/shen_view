@@ -13,6 +13,8 @@ foreach ($name in @('Hdr','Ffmpeg')) {
     & (Join-Path $PSScriptRoot "../build/$script")
     continue
   }
+  $sdkComponent = if ($name -eq 'Hdr') { 'hdr' } else { 'ffmpeg' }
+  $null = Resolve-NativeSdkComponent $sdkComponent 'Auto'
   if ($name -eq 'Hdr') {
     $key = Get-HdrCacheKey (Resolve-ShenViewCMake) (Resolve-ShenViewVisualStudioGenerator) 'x64'
     $root = Join-Path $NativeBuildRoot 'hdr-codecs'
@@ -27,7 +29,8 @@ foreach ($name in @('Hdr','Ffmpeg')) {
   if ($Action -eq 'Keys') {
     if (-not $env:GITHUB_OUTPUT) { throw 'GITHUB_OUTPUT is required for cache keys' }
     $label = $name.ToLowerInvariant()
-    "$label=$(Get-NativeCiCacheKey $label $key)" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding UTF8
+    $ciKey = if ($name -eq 'Ffmpeg') { Get-NativeInputKey $RepositoryRoot @('native/hdr_video/worker.c') $key } else { $key }
+    "$label=$(Get-NativeCiCacheKey $label $ciKey)" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding UTF8
   } elseif (-not (Test-NativeCacheManifest $root $key $directories $required)) {
     Write-Host "Expected $name build identity: $key (runner image $env:ImageVersion)"
     if (Test-Path -LiteralPath (Join-Path $root 'cache-manifest.json')) {

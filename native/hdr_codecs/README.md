@@ -5,9 +5,9 @@ It uses a bounded metadata handshake followed by frame-index requests on stdin
 and premultiplied sRGB RGBA frames on stdout. Little CMS 2.19.1 handles ICC/CICP
 color conversion; PQ/HLG sequences use a fixed 203-nit reference white and SDR
 tone mapping. Progressive layers are not animation frames.
-Windows and macOS app builds provision and bundle this helper and its notices
-automatically. For a standalone build, configure with `-DSHENVIEW_AVIF_ONLY=ON`
-and build target `viewer_avif_animation`.
+Windows and macOS app builds provision and bundle the helpers and their notices
+automatically. `SHENVIEW_AVIF_ONLY=ON` is for standalone AVIF-only builds: it skips
+the RAW and gain-map dependencies and targets. App builds leave it off.
 
 `viewer_gainmap` is an optional helper process for Ultra HDR / ISO 21496 gain-map
 JPEG and AVIF files. `viewer_heif_gainmap` handles HEIF `tmap` items by decoding
@@ -38,12 +38,18 @@ by default and compiles the current helper sources. Use `-DependencyMode Source`
 to build third-party libraries locally. The SDK requires a compatible or newer
 MSVC toolchain, x64, Release and the dynamic CRT.
 
-On macOS, use the same CMake project with Xcode and a native architecture:
+macOS Debug, Profile and Release builds all run
+`tool/build/build_hdr_codecs_macos.sh`. To prepare the helpers separately from
+the repository root:
 
 ```sh
-cmake -S native/hdr_codecs -B build/hdr-codecs -G Xcode
-cmake --build build/hdr-codecs --config Release --target viewer_gainmap viewer_heif_gainmap viewer_raw viewer_avif_animation
+sh tool/build/build_hdr_codecs_macos.sh
 ```
+
+The script uses the locked sources and writes all four helpers to
+`build/hdr-codecs/bin/`. The macOS app bundler copies the helpers, notices and
+dynamic dependencies into the app. The HEIF helper loads the bundled libheif
+first, with host-library lookup retained for standalone development.
 
 The helper is optional and must be packaged with its dependency notices.
 libultrahdr is Apache-2.0 with its documented third-party notices;

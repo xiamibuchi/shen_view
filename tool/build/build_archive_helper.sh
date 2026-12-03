@@ -7,10 +7,16 @@ script_directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 . "$script_directory/install_notices.sh"
 root="$repository_root"
 architectures=$(printf '%s' "${ARCHS:-$(uname -m)}" | tr ' ' ';')
-cmake -S "$root/native/archive_helper" -B "$root/build/archive-helper" \
-  -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=$architectures" \
-  "-DCMAKE_OSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-15.0}"
-cmake --build "$root/build/archive-helper" --config Release --parallel 2
+cache=
+if [ "$(uname -s)" = Darwin ]; then cache="$script_directory/macos_native_cache.py"; fi
+if [ -z "$cache" ] || ! python3 "$cache" check archive; then
+  if [ -n "$cache" ]; then python3 "$cache" prepare archive; fi
+  cmake -S "$root/native/archive_helper" -B "$root/build/archive-helper" \
+    -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=$architectures" \
+    "-DCMAKE_OSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-15.0}"
+  cmake --build "$root/build/archive-helper" --config Release --parallel 2
+  if [ -n "$cache" ]; then python3 "$cache" save archive; fi
+fi
 if [ "${1:-}" != "" ]; then
   # Pass e.g. build/macos/Build/Products/Release/ShenView.app.
   destination="$1/Contents/MacOS/codecs"

@@ -12,7 +12,11 @@ import 'package:shen_view/src/presentation/viewer_page.dart';
 // so the bar keeps every group far below the old fixed breakpoints and only
 // starts folding when the content actually stops fitting.
 
-Future<void> _pumpViewer(WidgetTester tester, Size size) async {
+Future<void> _pumpViewer(
+  WidgetTester tester,
+  Size size, {
+  TargetPlatform? platform,
+}) async {
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   tester.view.devicePixelRatio = 1;
@@ -20,7 +24,7 @@ Future<void> _pumpViewer(WidgetTester tester, Size size) async {
   await tester.pumpWidget(
     MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.dark(),
+      theme: AppTheme.dark().copyWith(platform: platform),
       locale: const Locale('zh'),
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -52,6 +56,23 @@ void main() {
     expect(borderless.left, greaterThanOrEqualTo(viewMode.right));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'macOS reserves the traffic light area and hides custom window controls',
+    (tester) async {
+      await _pumpViewer(
+        tester,
+        const Size(1280, 800),
+        platform: TargetPlatform.macOS,
+      );
+      final rotate = tester.getRect(find.byTooltip('顺时针旋转 · R'));
+      expect(rotate.left, greaterThanOrEqualTo(80));
+      expect(find.byTooltip('最小化'), findsNothing);
+      expect(find.byTooltip('最大化'), findsNothing);
+      expect(find.byTooltip('关闭'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('the file name stays in the middle of the command bar', (
     tester,

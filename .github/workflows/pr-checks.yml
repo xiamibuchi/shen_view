@@ -17,8 +17,10 @@ jobs:
     name: Plan checks
     runs-on: ubuntu-latest
     outputs:
+      quick_required: ${{ steps.plan.outputs.quick_required }}
       windows_required: ${{ steps.plan.outputs.windows_required }}
       macos_required: ${{ steps.plan.outputs.macos_required }}
+      commit_compat_required: ${{ steps.plan.outputs.commit_compat_required }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -26,20 +28,7 @@ jobs:
           persist-credentials: false
       - run: node --test .github/scripts/*.test.cjs
       - run: node .github/scripts/pr-policy.cjs
-      - id: plan
-        run: node .github/scripts/ci-plan.cjs
-  commits:
-    name: Commit message format (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+      - run: python3 -m unittest discover -s tool/check -p macos_native_cache_test.py
       - name: Test commit validator and hooks
         shell: bash
         run: sh tool/check/commit_message_test.sh
@@ -50,10 +39,12 @@ jobs:
           COMMIT_PR_BASE: ${{ github.event.pull_request.base.sha }}
           COMMIT_PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: sh tool/check/commit_message.sh --event
+      - id: plan
+        run: node .github/scripts/ci-plan.cjs
   quick:
     name: Quick checks
     needs: plan
-    if: needs.plan.outputs.windows_required == 'true'
+    if: needs.plan.outputs.quick_required == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -89,6 +80,7 @@ jobs:
       base-sha: ${{ github.event.pull_request.base.sha }}
       artifact-name: windows-pr-${{ github.event.pull_request.number }}-${{ github.run_id }}
       static-checked: true
+      commit-compat: ${{ needs.plan.outputs.commit_compat_required == 'true' }}
   macos:
     needs: plan
     if: needs.plan.outputs.macos_required == 'true'
@@ -97,10 +89,11 @@ jobs:
       ref: ${{ github.ref }}
       artifact-name: macos-pr-${{ github.event.pull_request.number }}-${{ github.run_id }}
       static-checked: true
+      commit-compat: ${{ needs.plan.outputs.commit_compat_required == 'true' }}
   gate:
     name: PR checks
     if: always()
-    needs: [plan, commits, quick, windows, macos]
+    needs: [plan, quick, windows, macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
