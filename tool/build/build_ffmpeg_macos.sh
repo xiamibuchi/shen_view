@@ -42,21 +42,20 @@ case "$requested_archs" in
   *) echo "FFmpeg build host $host_arch is not in ARCHS=$requested_archs" >&2; exit 1 ;;
 esac
 
-identity=$(printf '%s\n' "$expected_hash" "$host_arch" "${MACOSX_DEPLOYMENT_TARGET:-15.0}" \
-  "$(shasum -a 256 "$repository_root/third_party/ffmpeg/profile.sh" | awk '{print $1}')" \
-  "$(pkg-config --modversion dav1d zimg libplacebo vulkan)" | shasum -a 256 | awk '{print $1}')
-if [ ! -f "$work/build-identity" ] || [ "$(cat "$work/build-identity")" != "$identity" ] || \
-   [ ! -x "$install_directory/bin/ffmpeg" ] || [ ! -x "$install_directory/bin/ffprobe" ]; then
+cache="$script_directory/macos_native_cache.py"
+if ! python3 "$cache" check ffmpeg; then
   cd "$build_directory"
   if [ -f Makefile ]; then make distclean >/dev/null; fi
   export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-15.0}"
+  compiler=clang
+  if command -v ccache >/dev/null; then compiler='ccache clang'; fi
   "$source_directory/configure" --prefix="$install_directory" \
-    "${ffmpeg_profile[@]}" --enable-pic --cc=clang \
+    "${ffmpeg_profile[@]}" --enable-pic --cc="$compiler" \
     --extra-cflags="-I$(brew --prefix)/include" \
     --extra-ldflags="-L$(brew --prefix)/lib"
   make -j "${SHENVIEW_BUILD_JOBS:-4}"
   make install
-  printf '%s' "$identity" > "$work/build-identity"
+  python3 "$cache" save ffmpeg
 fi
 
 "$install_directory/bin/ffmpeg" -hide_banner -filters | grep -q ' zscale '

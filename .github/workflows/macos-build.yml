@@ -12,6 +12,9 @@ on:
       static-checked:
         type: boolean
         default: false
+      commit-compat:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -27,6 +30,12 @@ jobs:
     env:
       MACOSX_DEPLOYMENT_TARGET: '15.0'
       HOMEBREW_NO_ANALYTICS: '1'
+      CCACHE_DIR: ${{ github.workspace }}/build/ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 512M
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
       # Avoid placement-heap texture uploads in Apple's paravirtual Metal driver.
       MVK_CONFIG_USE_MTLHEAP: '0'
       SHENVIEW_MAGICK: ${{ github.workspace }}/apps/viewer/build/macos/Build/Products/Release/ShenView.app/Contents/MacOS/codecs/imagemagick/magick
@@ -44,6 +53,9 @@ jobs:
           fetch-depth: 0
           lfs: true
           persist-credentials: false
+      - name: Test commit validator and hooks on macOS
+        if: inputs.commit-compat
+        run: sh tool/check/commit_message_test.sh
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           flutter-version: '3.47.9'
@@ -51,7 +63,7 @@ jobs:
           cache: true
       - name: Install native build dependencies
         run: |
-          brew install cmake pkgconf dav1d zimg libplacebo vulkan-loader molten-vk imagemagick-full
+          brew install cmake ccache pkgconf dav1d zimg libplacebo vulkan-loader molten-vk imagemagick-full
           if ! command -v pod >/dev/null; then brew install cocoapods; fi
           flutter_bin=$(command -v flutter)
           echo "FLUTTER_ROOT=${flutter_bin%/bin/flutter}" >> "$GITHUB_ENV"
@@ -69,6 +81,42 @@ jobs:
           cmake --version > artifacts/ci/cmake.txt
           brew list --versions > artifacts/ci/homebrew-packages.txt
           git rev-parse HEAD > artifacts/ci/source-sha.txt
+      - name: Identify native build caches
+        id: native-keys
+        run: python3 tool/build/macos_native_cache.py keys
+      - name: Restore HDR helpers
+        id: hdr-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          key: ${{ steps.native-keys.outputs.hdr }}
+          path: |
+            build/hdr-codecs/bin
+            build/hdr-codecs/licenses
+            build/hdr-codecs/native-cache.json
+      - name: Restore archive helper
+        id: archive-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          key: ${{ steps.native-keys.outputs.archive }}
+          path: |
+            build/archive-helper/bin
+            build/archive-helper/licenses
+            build/archive-helper/native-cache.json
+      - name: Restore FFmpeg build
+        id: ffmpeg-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          key: ${{ steps.native-keys.outputs.ffmpeg }}
+          path: |
+            build/ffmpeg/macos/install
+            build/ffmpeg/macos/native-cache.json
+      - name: Restore compiler intermediates
+        id: compiler-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          key: ${{ steps.native-keys.outputs.compiler }}-${{ github.sha }}
+          restore-keys: ${{ steps.native-keys.outputs.compiler }}-
+          path: build/ccache
       - name: Verify runner Metal compute
         run: swift tool/check/macos_metal_smoke.swift 2>&1 | tee artifacts/ci/metal-compute.log
       - name: Prepare dependencies and generated source
@@ -82,6 +130,34 @@ jobs:
         run: |
           cd apps/viewer
           flutter build macos --release --no-pub 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/ci/build.log"
+      - name: Verify native build outputs
+        run: python3 tool/build/macos_native_cache.py verify
+      - name: Save verified HDR helpers
+        if: steps.hdr-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          key: ${{ steps.hdr-cache.outputs.cache-primary-key }}
+          path: |
+            build/hdr-codecs/bin
+            build/hdr-codecs/licenses
+            build/hdr-codecs/native-cache.json
+      - name: Save verified archive helper
+        if: steps.archive-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          key: ${{ steps.archive-cache.outputs.cache-primary-key }}
+          path: |
+            build/archive-helper/bin
+            build/archive-helper/licenses
+            build/archive-helper/native-cache.json
+      - name: Save verified FFmpeg build
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          key: ${{ steps.ffmpeg-cache.outputs.cache-primary-key }}
+          path: |
+            build/ffmpeg/macos/install
+            build/ffmpeg/macos/native-cache.json
       - name: Static checks
         if: ${{ !inputs.static-checked }}
         run: |
@@ -117,6 +193,15 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+      - name: Save compiler intermediates
+        if: always() && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
+          path: build/ccache
+      - name: Record compiler cache statistics
+        if: always() && steps.compiler-cache.outcome == 'success'
+        run: ccache --show-stats > artifacts/ci/ccache.txt
       - name: Collect codec crash reports
         if: failure()
         run: |

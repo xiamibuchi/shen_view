@@ -29,19 +29,24 @@ GitHub ruleset 对 main 与 release/* 强制 PR、PR checks 与 PR policy 成功
 
 ## PR 检查与构建产物
 
-Pull request checks 对 main、release/* 的 PR 执行。工作流始终启动，内部仅允许
-README.md、docs/ 下普通 Markdown 说明跳过 Windows 和 macOS 构建；混合改动、空差异和未识别路径完整执行。
-重命名同时检查旧、新路径，避免源文件移入 docs 后漏检。
+Pull request checks 对 main、release/* 的 PR 始终启动，在内部按整个 PR 的差异选择任务。
+README.md、docs/ 下普通 Markdown 说明不运行平台构建；macOS、Windows 专属工程和明确列出的
+平台脚本只运行对应平台。共享 Dart、原生代码、依赖、CI 配置、空差异和未识别路径执行完整检查。
+混合改动合并所需任务，删除与重命名检查旧、新路径，避免源文件移入 docs 后漏检。
 
 - PR policy 检查标题、目标版本和 Windows 可表示的版本范围。main 只接受同仓库的匹配版本分支。
 - PR policy 独立执行，修改标题或正文只重跑规则检查，不取消或重跑 Windows 构建。
-- Windows/macOS/Linux 验证提交检查工具及 PR 新增的普通提交。
+- Ubuntu 的 Plan checks 验证提交检查工具、Git hook 和 PR 新增的普通提交。
+  校验脚本、hook、换行规则或工作流变化时，在已有 Windows/macOS 任务追加兼容回归，
+  不为普通业务 PR 单独启动三个提交格式任务。
 - Windows 构建先下载 LFS 样本，使用锁定 Flutter，生成本地化与许可排除表并检查漂移。
 - 检查本 PR 修改的 Dart 文件格式；custom_lint、analyze、Flutter 测试仍覆盖整个工程。
 - Quick checks 在 Ubuntu 执行格式、生成文件、custom_lint 和 analyze，与 Windows 构建并行。
+  Quick、Windows 和 macOS 有各自独立的计划开关；纯平台原生修改不占用 Flutter 静态检查任务。
   Windows 继续运行全部 Flutter 测试和原生、便携包验证；任一任务失败都会拦截 PR checks。
   发布工作流不传 static-checked，因此合并提交仍在 Windows 重新运行完整检查。
-- HDR helpers 和 FFmpeg 在两个独立 Windows job 构建，均成功后才启动应用构建与验包。
+- 需要候选 SDK 时，HDR 依赖和 FFmpeg 在两个独立 Windows job 构建，均成功后才启动应用构建与验包。
+  普通 PR 复用已发布 SDK，下载后的 SDK、编译后的 helpers、FFmpeg 运行组件和链接输入均有缓存。
   同一运行的原生产物通过 artifact 传递，接收端核对当前源码、工具链、文件哈希和必要许可；
   不匹配直接失败，不以接收端临时重编掩盖传递错误。PR 与发布构建使用相同流程。
 - 构建 Release 与随包解码器，明确指定测试用 ImageMagick，避免关键用例因缺依赖跳过。
@@ -53,7 +58,8 @@ README.md、docs/ 下普通 Markdown 说明跳过 Windows 和 macOS 构建；混
   使用包内 FFmpeg、FFprobe、ImageMagick 执行完整 Flutter 测试和照片媒体、查看器实机集成测试。
 - macOS CI 用 ditto 生成保留应用签名和符号链接的 ZIP，解压后复核签名、最低系统版本、
   arm64 架构及组件清单哈希。ZIP 和 SHA256SUMS.txt 保留 14 天，属于 ad-hoc 签名测试包。
-- PR checks 汇总，代码检查失败、取消或意外跳过均不能合并；仅允许计划明确批准的文档跳过。
+- PR checks 始终汇总，所需任务失败、取消或意外跳过均不能合并；仅允许计划明确不需要的任务跳过。
+  缺少计划输出也会失败，hook 兼容回归必须同时覆盖 Windows 和 macOS。
 - Windows 构建各阶段耗时写入 Actions 摘要和 artifacts/ci/windows-timings.jsonl。
 
 Windows runner 使用 windows-2025；Flutter 和 Actions 固定版本/提交，第三方构建输入按锁文件校验。
@@ -65,19 +71,24 @@ MSYS2 安装前更新软件包数据库与基础工具；GCC、Mesa 和托管 ru
 构建前检查实例创建和设备枚举，结束后移除登记；不修改开发者本机注册表。
 这覆盖解码计算与取消/重建逻辑，真实显卡性能、HDR 显示及驱动兼容仍需实机验收。
 含非 ASCII 文本的 PowerShell 脚本使用 UTF-8 BOM，CI 另用 Windows PowerShell 5.1 解析检查。
-下载缓存之外，复用 HDR/RAW/AVIF helper 及 FFmpeg 运行组件和 SDK。缓存键包括对应源码、
+下载缓存之外，复用 HDR/RAW/AVIF helper 及 FFmpeg 运行组件、链接输入和 SDK。缓存键包括对应源码、
 依赖锁、补丁、构建脚本、编译器、CMake/SDK 和 runner 镜像版本；每次使用前校验文件清单、
-SHA256 与必要许可证，缺失或损坏则重建。不缓存 Flutter、CMake 和 FFmpeg 的中间对象目录。
+SHA256 与必要许可证，缺失或损坏则重建。不跨 runner 复制 Flutter、CMake 和 FFmpeg 的整个构建树。
 runner 镜像版本用于隔离 Actions 缓存；跨 job 的产物身份由实际源码、配置及工具链决定。
 同一次运行可能分配不同镜像版本，不能仅因镜像编号不同拒绝工具链一致的产物。
 构建及完整性校验成功后即保存原生和下载缓存，后续测试失败仍会拦截合并，但不会丢弃已验证的构建缓存。
 FFmpeg 下载设单次 90 秒超时、最多三次尝试；临时文件通过 SHA256 校验后才移入下载缓存。
 Windows 的 AVIF 与 HDR helper 统一使用 build/hdr-codecs，构建、测试和打包不再分别编译 AVIF。
 本地 HDR 依赖和工具链一致、现有输出校验通过时保留 CMake 构建树；只改 helper 源码走增量构建。
-依赖、编译配置或工具链变化，以及输出损坏、构建状态缺失时仍清理重建。构建状态和中间对象不上传到缓存。
+依赖、编译配置或工具链变化，以及输出损坏、构建状态缺失时仍清理重建；不上传整个 CMake 构建树。
 并行与增量构建的测量方法见 [原生构建耗时对照](native-build-performance.md)。
 FFmpeg helper 源码变化仅重编 helper，底层库复用已校验的 SDK；依赖或工具链变化完整重建。
-Warm native dependencies 在 main/release 原生构建输入变化后预热分支缓存，也可手动执行。
+macOS 按组件缓存 HDR helpers、归档 helper 和 FFmpeg 安装产物，恢复后校验输入身份、
+完整文件清单、SHA256、符号链接与许可，再由正常构建入口决定是否跳过编译。
+身份包括工作目录、arm64/macOS 目标、Xcode、SDK、Clang、CMake、Homebrew 包版本、源码和构建脚本；
+工作目录参与身份是因为安装产物可能包含绝对库路径。输出不完整或输入变化时重新构建。
+macOS 另用 ccache 缓存 C/C++ 编译中间结果，按工具链隔离并保留跨提交复用；CMake launcher
+和 FFmpeg 共用此缓存。编译缓存可在后续构建或测试失败时保存，但不能代替产物与真实解码验证。
 PR 缓存受 GitHub 分支作用域限制，不作为其他 PR 的公共依赖来源。损坏的远端缓存应在
 Actions 中删除；本次运行仍从源码重建。缓存不是源码或发布渠道。
 PR 代码在无发布密钥、contents: read 的托管 runner 执行，不使用 pull_request_target 构建 PR。
