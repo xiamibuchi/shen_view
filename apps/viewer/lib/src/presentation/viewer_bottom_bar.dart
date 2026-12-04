@@ -91,7 +91,7 @@ class ViewerBottomBar extends StatelessWidget {
             ),
           if (hasFolders) const SizedBox(height: 6),
           Expanded(
-            child: controller.entries.isEmpty
+            child: controller.entries.isEmpty || controller.navigationPending
                 ? _buildEmptyContent(context, l10n, tokens)
                 : _ThumbnailStrip(
                     controller: controller,
@@ -116,7 +116,9 @@ class ViewerBottomBar extends StatelessWidget {
     final recursive =
         controller.activeBrowseMode.isRecursive ||
         controller.archiveContext != null;
-    final message = controller.isIndexing
+    final message = controller.navigationPending && !controller.isIndexing
+        ? l10n.directoryReadFailed
+        : controller.isIndexing
         ? controller.isOpeningArchive
               ? l10n.archiveOpening
               : controller.scanProgress == null

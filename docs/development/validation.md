@@ -131,6 +131,9 @@ Widget 测试中的 440 px 等尺寸属于额外布局压力测试。
 
 ## 探针与性能
 
+macOS 应用级启动与首图测量见 [启动测量](macos-startup-measurement.md)。
+该入口使用带可选标记的 Release、引擎帧编号和原生资源快照；与下面的后端探针分开统计。
+
 工具包括 format_probe.dart、performance_probe.dart、folder_scan_probe.dart、
 directory_navigation_probe.dart、archive_performance_probe.dart、archive_solid_probe.dart 和 decode_worker_probe.dart。
 它们测量各自的后端或合成负载，不能直接替代真实查看器的首帧、翻页 P50/P95、CPU/RSS 和 GPU 测量。

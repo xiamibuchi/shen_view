@@ -84,7 +84,20 @@ void main() {
       );
       await tester.pumpAndSettle();
       for (var attempt = 0; attempt < 40; attempt++) {
-        if (find.text('sample.png').evaluate().isNotEmpty) break;
+        if (find.text('sample.png').evaluate().isNotEmpty &&
+            !tester
+                .widget<ViewerBottomBar>(find.byType(ViewerBottomBar))
+                .controller
+                .isIndexing &&
+            find
+                .byWidgetPredicate(
+                  (widget) => widget is RawImage && widget.image != null,
+                )
+                .evaluate()
+                .isNotEmpty &&
+            find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+          break;
+        }
         await tester.runAsync(() async {
           await Future<void>.delayed(const Duration(milliseconds: 25));
         });

@@ -186,6 +186,10 @@ class ViewerSettings {
   static Future<ViewerSettings> load({AppConfigStore? store}) async {
     final configStore = store ?? AppConfigStore();
     final config = await configStore.readOrEmpty();
+    return fromConfig(config);
+  }
+
+  static ViewerSettings fromConfig(Map<String, dynamic> config) {
     try {
       return _fromConfig(config);
     } catch (error, stack) {
