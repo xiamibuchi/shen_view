@@ -27,6 +27,7 @@ import 'package:shen_view/src/presentation/viewer_page.dart';
 import 'package:shen_view/src/presentation/viewer_bottom_bar.dart';
 
 import 'support/style_review_fonts.dart';
+import 'support/viewer_test_workspace.dart';
 
 const capture = ValueKey('recent.capture');
 
@@ -64,15 +65,10 @@ void main() {
 
   for (final dark in [false, true]) {
     for (final width in [440.0, 1200.0]) {
-      testWidgets('recent list search, remove, clear and layout ($dark, $width)', (
+      testWidgets('recent list layout and hover ($dark, $width)', (
         tester,
       ) async {
-        final (root, config, store) = await _fixture(tester);
-        addTearDown(
-          () => tester.runAsync(() async {
-            await root.delete(recursive: true);
-          }),
-        );
+        final (_, _, store) = await _fixture(tester);
         tester.view.physicalSize = Size(width, 800);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
@@ -161,137 +157,142 @@ void main() {
         );
         await mouse.removePointer();
         expect(tester.takeException(), isNull);
-        await tester.enterText(
-          find.descendant(
-            of: find.byKey(const ValueKey('recent.search')),
-            matching: find.byType(EditableText),
-          ),
-          '漫画',
-        );
-        await tester.pumpAndSettle();
-        expect(find.text('漫画.cbz'), findsOneWidget);
-        expect(find.text('样例图片.png'), findsNothing);
-        await tester.tap(find.byTooltip('清空搜索'));
-        await tester.pumpAndSettle();
-        expect(find.text('样例图片.png'), findsOneWidget);
-        final searchEditor = tester.widget<EditableText>(
-          find.descendant(
-            of: find.byKey(const ValueKey('recent.search')),
-            matching: find.byType(EditableText),
-          ),
-        );
-        expect(searchEditor.controller.text, isEmpty);
-        expect(searchEditor.focusNode.hasFocus, isTrue);
-        // A missing entry remains in the list and can be retried or removed.
-        await tester.runAsync(() => tester.tap(find.text('样例图片.png')));
-        await _wait(
-          tester,
-          () => find.textContaining('找不到此项目').evaluate().isNotEmpty,
-        );
-        expect(find.textContaining('找不到此项目'), findsOneWidget);
-        await tester.runAsync(
-          () => tester.tap(find.byTooltip('从最近打开移除').first),
-        );
-        await _wait(tester, () => find.text('样例图片.png').evaluate().isEmpty);
-        await tester.runAsync(
-          () => tester.tap(find.byKey(const ValueKey('recent.clear'))),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('取消'));
-        await tester.pumpAndSettle();
-        expect(find.text('漫画.cbz'), findsOneWidget);
-        await tester.runAsync(
-          () => tester.tap(find.byKey(const ValueKey('recent.clear'))),
-        );
-        await tester.pumpAndSettle();
-        await tester.runAsync(() => tester.tap(find.text('清空').last));
-        await _wait(
-          tester,
-          () => find.text('还没有最近打开的项目').evaluate().isNotEmpty,
-        );
-        await _capture(
-          tester,
-          '../../artifacts/recent-open/empty-${dark ? 'dark' : 'light'}-${width.toInt()}.png',
-        );
-        expect(tester.takeException(), isNull);
       });
     }
   }
 
-  for (final dark in [false, true]) {
-    for (final width in [440.0, 1200.0]) {
-      testWidgets(
-        'new-window option opens list without restoring the old folder ($dark, $width)',
-        (tester) async {
-          final (root, config, _) = await _fixture(tester);
-          tester.view.physicalSize = Size(width, 800);
-          tester.view.devicePixelRatio = 1;
-          addTearDown(tester.view.resetPhysicalSize);
-          addTearDown(tester.view.resetDevicePixelRatio);
-          await tester.runAsync(
-            () => config.update((value) {
-              value['session'] = {'recentFolder': root.path};
-              return value;
-            }),
-          );
-          await _pump(
-            tester,
-            _host(
-              ViewerPage(
-                configStore: config,
-                initialSettings: const ViewerSettings(
-                  showDirectoryPanel: false,
-                  openRecentOnNewWindow: true,
-                ),
-                archiveService: ArchiveService(
-                  cachePolicy: ArchiveCachePolicy(
-                    directory: Directory('${root.path}/cache'),
-                  ),
+  testWidgets('recent search, missing entries, remove and clear', (
+    tester,
+  ) async {
+    final (_, _, store) = await _fixture(tester);
+    await _pump(
+      tester,
+      _host(
+        RecentOpenPage(
+          store: store,
+          enabled: true,
+          limit: 20,
+          onOpenFile: () {},
+          onOpenFolder: () {},
+          onOpenPath: (_) async {},
+        ),
+      ),
+    );
+    await _wait(tester, () => find.text('样例图片.png').evaluate().isNotEmpty);
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const ValueKey('recent.search')),
+        matching: find.byType(EditableText),
+      ),
+      '漫画',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('漫画.cbz'), findsOneWidget);
+    expect(find.text('样例图片.png'), findsNothing);
+    await tester.tap(find.byTooltip('清空搜索'));
+    await tester.pumpAndSettle();
+    expect(find.text('样例图片.png'), findsOneWidget);
+    final searchEditor = tester.widget<EditableText>(
+      find.descendant(
+        of: find.byKey(const ValueKey('recent.search')),
+        matching: find.byType(EditableText),
+      ),
+    );
+    expect(searchEditor.controller.text, isEmpty);
+    expect(searchEditor.focusNode.hasFocus, isTrue);
+    // A missing entry remains in the list and can be retried or removed.
+    await tester.runAsync(() => tester.tap(find.text('样例图片.png')));
+    await _wait(
+      tester,
+      () => find.textContaining('找不到此项目').evaluate().isNotEmpty,
+    );
+    expect(find.textContaining('找不到此项目'), findsOneWidget);
+    await tester.runAsync(() => tester.tap(find.byTooltip('从最近打开移除').first));
+    await _wait(tester, () => find.text('样例图片.png').evaluate().isEmpty);
+    await tester.runAsync(
+      () => tester.tap(find.byKey(const ValueKey('recent.clear'))),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('漫画.cbz'), findsOneWidget);
+    await tester.runAsync(
+      () => tester.tap(find.byKey(const ValueKey('recent.clear'))),
+    );
+    await tester.pumpAndSettle();
+    await tester.runAsync(() => tester.tap(find.text('清空').last));
+    await _wait(tester, () => find.text('还没有最近打开的项目').evaluate().isNotEmpty);
+    await _capture(tester, '../../artifacts/recent-open/empty.png');
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final (dark, width) in [(false, 440.0), (true, 1200.0)]) {
+    testWidgets(
+      'new-window option opens list without restoring the old folder ($dark, $width)',
+      (tester) async {
+        final (root, config, _) = await _fixture(tester);
+        tester.view.physicalSize = Size(width, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await tester.runAsync(
+          () => config.update((value) {
+            value['session'] = {'recentFolder': root.path};
+            return value;
+          }),
+        );
+        await _pump(
+          tester,
+          _host(
+            ViewerPage(
+              configStore: config,
+              initialSettings: const ViewerSettings(
+                watchFolderChanges: false,
+                showDirectoryPanel: false,
+                openRecentOnNewWindow: true,
+              ),
+              archiveService: ArchiveService(
+                cachePolicy: ArchiveCachePolicy(
+                  directory: Directory(paths.join(root.path, 'cache')),
                 ),
               ),
-              dark: dark,
             ),
-          );
-          await _wait(
-            tester,
-            () => find.byType(RecentOpenPage).evaluate().isNotEmpty,
-          );
-          expect(find.byType(RecentOpenPage), findsOneWidget);
-          expect(find.byType(Scaffold), findsOneWidget);
-          expect(find.text('返回查看器'), findsNothing);
-          await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
-          await tester.pump();
-          expect(find.byType(RecentOpenPage), findsOneWidget);
-          expect(find.byType(GridOverview), findsNothing);
-          await _wait(
-            tester,
-            () => find.text('样例图片.png').evaluate().isNotEmpty,
-          );
+            dark: dark,
+          ),
+        );
+        await _wait(
+          tester,
+          () => find.byType(RecentOpenPage).evaluate().isNotEmpty,
+        );
+        expect(find.byType(RecentOpenPage), findsOneWidget);
+        expect(find.byType(Scaffold), findsOneWidget);
+        expect(find.text('返回查看器'), findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
+        await tester.pump();
+        expect(find.byType(RecentOpenPage), findsOneWidget);
+        expect(find.byType(GridOverview), findsNothing);
+        await _wait(tester, () => find.text('样例图片.png').evaluate().isNotEmpty);
+        await _capture(
+          tester,
+          '../../artifacts/recent-open/welcome-window-${dark ? 'dark' : 'light'}-${width.toInt()}.png',
+        );
+        expect((await tester.runAsync(config.read))!['session'], {
+          'recentFolder': root.path,
+        });
+        if (width == 1200) {
+          await _expectGridAvailability(tester, enabled: false);
+          await tester.tap(find.byTooltip(RegExp('^查看方式 · ')));
+          await tester.pumpAndSettle();
           await _capture(
             tester,
-            '../../artifacts/recent-open/welcome-window-${dark ? 'dark' : 'light'}-${width.toInt()}.png',
+            dark
+                ? '../../artifacts/recent-open/grid-disabled-dark.png'
+                : '../../artifacts/recent-open/grid-disabled-light.png',
           );
-          expect((await tester.runAsync(config.read))!['session'], {
-            'recentFolder': root.path,
-          });
-          if (width == 1200) {
-            await _expectGridAvailability(tester, enabled: false);
-            await tester.tap(find.byTooltip(RegExp('^查看方式 · ')));
-            await tester.pumpAndSettle();
-            await _capture(
-              tester,
-              dark
-                  ? '../../artifacts/recent-open/grid-disabled-dark.png'
-                  : '../../artifacts/recent-open/grid-disabled-light.png',
-            );
-          }
-          await _pump(tester, const SizedBox.shrink());
-          await tester.runAsync(() async {
-            await root.delete(recursive: true);
-          });
-        },
-      );
-    }
+        }
+        await _pump(tester, const SizedBox.shrink());
+      },
+    );
   }
 
   for (final toolbar in [ToolbarMode.normal, ToolbarMode.floating]) {
@@ -309,13 +310,14 @@ void main() {
           ViewerPage(
             configStore: config,
             initialSettings: ViewerSettings(
+              watchFolderChanges: false,
               pinDirectoryPanel: true,
               directoryPanelWidth: 280,
               toolbarMode: toolbar,
             ),
             archiveService: ArchiveService(
               cachePolicy: ArchiveCachePolicy(
-                directory: Directory('${root.path}/cache'),
+                directory: Directory(paths.join(root.path, 'cache')),
               ),
             ),
           ),
@@ -354,7 +356,7 @@ void main() {
       final controller = tester
           .widget<ChapterDirectoryTree>(find.byType(ChapterDirectoryTree))
           .controller;
-      final empty = Directory('${root.path}/empty')..createSync();
+      final empty = Directory(paths.join(root.path, 'empty'))..createSync();
       await tester.runAsync(() async {
         unawaited(controller.openFolder(empty.path));
       });
@@ -413,7 +415,6 @@ void main() {
         );
       });
       await _wait(tester, () => persisted);
-      await tester.runAsync(() => root.delete(recursive: true));
     });
   }
 
@@ -424,7 +425,7 @@ void main() {
     final image = (await tester.runAsync(
       () =>
           File('testdata/formats/format_static.webp')
-              .copy('${root.path}/sample.webp'),
+              .copy(paths.join(root.path, 'sample.webp')),
     ))!;
     await _pump(
       tester,
@@ -434,10 +435,11 @@ void main() {
           initialPath: image.path,
           archiveService: ArchiveService(
             cachePolicy: ArchiveCachePolicy(
-              directory: Directory('${root.path}/cache'),
+              directory: Directory(paths.join(root.path, 'cache')),
             ),
           ),
           initialSettings: const ViewerSettings(
+            watchFolderChanges: false,
             showDirectoryPanel: false,
             openRecentOnNewWindow: true,
           ),
@@ -470,9 +472,6 @@ void main() {
       }
     });
     await _pump(tester, const SizedBox.shrink());
-    await tester.runAsync(() async {
-      await root.delete(recursive: true);
-    });
   });
 
   testWidgets('blank canvas and both navigation edges open recent submenu', (
@@ -483,11 +482,11 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final empty = Directory('${root.path}/empty')..createSync();
+    final empty = Directory(paths.join(root.path, 'empty'))..createSync();
     final image = await tester.runAsync(
       () =>
           File('testdata/formats/format_static.webp')
-              .copy('${root.path}/open-from-menu.webp'),
+              .copy(paths.join(root.path, 'open-from-menu.webp')),
     );
     await tester.runAsync(
       () => store.record(paths.normalize(image!.path), RecentOpenKind.image),
@@ -498,10 +497,13 @@ void main() {
         ViewerPage(
           initialPath: empty.path,
           configStore: config,
-          initialSettings: const ViewerSettings(showDirectoryPanel: false),
+          initialSettings: const ViewerSettings(
+            showDirectoryPanel: false,
+            watchFolderChanges: false,
+          ),
           archiveService: ArchiveService(
             cachePolicy: ArchiveCachePolicy(
-              directory: Directory('${root.path}/cache'),
+              directory: Directory(paths.join(root.path, 'cache')),
             ),
           ),
         ),
@@ -723,18 +725,17 @@ void main() {
       unawaited(config.update((value) => value).then((_) => persisted = true));
     });
     await _wait(tester, () => persisted);
-    await tester.runAsync(() => root.delete(recursive: true));
   });
 
   testWidgets(
     'close releases native prevent-close even when saving is blocked',
     (tester) async {
       final (root, _, _) = await _fixture(tester);
-      final config = _BlockedConfigStore('${root.path}/close.json');
+      final config = _BlockedConfigStore(paths.join(root.path, 'close.json'));
       final image = await tester.runAsync(
         () =>
             File('testdata/formats/format_static.webp')
-                .copy('${root.path}/close.webp'),
+                .copy(paths.join(root.path, 'close.webp')),
       );
       await _pump(
         tester,
@@ -742,10 +743,13 @@ void main() {
           ViewerPage(
             initialPath: image!.path,
             configStore: config,
-            initialSettings: const ViewerSettings(showDirectoryPanel: false),
+            initialSettings: const ViewerSettings(
+              showDirectoryPanel: false,
+              watchFolderChanges: false,
+            ),
             archiveService: ArchiveService(
               cachePolicy: ArchiveCachePolicy(
-                directory: Directory('${root.path}/cache'),
+                directory: Directory(paths.join(root.path, 'cache')),
               ),
             ),
           ),
@@ -786,7 +790,6 @@ void main() {
       config.pending.complete();
       await _flush(tester, controller);
       await _pump(tester, const SizedBox.shrink());
-      await tester.runAsync(() => root.delete(recursive: true));
       expect(tester.takeException(), isNull);
     },
   );
@@ -800,6 +803,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final (root, config, _) = await _fixture(tester);
     const initial = ViewerSettings(
+      watchFolderChanges: false,
       recentOpenLimit: 100,
       showDirectoryPanel: false,
     );
@@ -870,7 +874,6 @@ void main() {
     final saved = await tester.runAsync(config.read);
     expect(saved!['recentOpen'], records);
     await _pump(tester, const SizedBox.shrink());
-    await tester.runAsync(() => root.delete(recursive: true));
     expect(tester.takeException(), isNull);
   });
 
@@ -881,7 +884,10 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      var settings = const ViewerSettings(showDirectoryPanel: false);
+      var settings = const ViewerSettings(
+        showDirectoryPanel: false,
+        watchFolderChanges: false,
+      );
       var cleared = false;
       await _pump(
         tester,
@@ -925,13 +931,16 @@ void main() {
   );
 }
 
-Future<(Directory, AppConfigStore, RecentOpenStore)> _fixture(
+Future<(Directory, SettledConfigStore, RecentOpenStore)> _fixture(
   WidgetTester tester,
 ) async {
   await _loadFonts(tester);
   return (await tester.runAsync(() async {
     final root = await Directory.systemTemp.createTemp('recent-page-');
-    final config = AppConfigStore(filePath: '${root.path}/config.json');
+    final config = SettledConfigStore(
+      filePath: paths.join(root.path, 'config.json'),
+    );
+    addTearDown(() => disposeViewerWorkspace(tester, root, config));
     final store = RecentOpenStore(config);
     final displayRoot = Platform.isWindows ? 'D:' : root.path;
     await config.write({
@@ -982,7 +991,7 @@ Future<void> _wait(WidgetTester tester, bool Function() done) async {
     );
     await tester.pump(const Duration(milliseconds: 30));
   }
-  await tester.pump(const Duration(milliseconds: 400));
+  await tester.pump();
   expect(done(), isTrue);
 }
 
@@ -1003,6 +1012,7 @@ Future<void> _expectGridAvailability(
 }
 
 Future<void> _capture(WidgetTester tester, String path) async {
+  if (Platform.environment['SHENVIEW_CAPTURE_TESTS'] != '1') return;
   final boundary = tester.renderObject<RenderRepaintBoundary>(
     find.byKey(capture),
   );
@@ -1017,7 +1027,9 @@ Future<void> _capture(WidgetTester tester, String path) async {
 }
 
 Future<void> _loadFonts(WidgetTester tester) async {
-  await loadStyleReviewFonts(tester);
+  if (Platform.environment['SHENVIEW_CAPTURE_TESTS'] == '1') {
+    await loadStyleReviewFonts(tester);
+  }
 }
 
 class _BlockedConfigStore extends AppConfigStore {

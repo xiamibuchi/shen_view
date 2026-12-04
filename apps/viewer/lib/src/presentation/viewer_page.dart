@@ -1913,13 +1913,13 @@ class _ViewerPageState extends State<ViewerPage>
     );
     if (!mounted || generation != _pathOpenGeneration) return;
     final index = _controller.entries.indexWhere(
-      (entry) => entry.id == file.path,
+      (entry) => paths.equals(entry.id, file.path),
     );
     if (index >= 0) {
       setState(() => _showingRecentOpen = false);
       _controller.select(index);
       if (!insideArchive) unawaited(_controller.recordRecentImage(file.path));
-    } else if (_controller.currentEntry?.id != file.path) {
+    } else if (!paths.equals(_controller.currentEntry?.id ?? '', file.path)) {
       _resetView();
     }
   }

@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shen_view/src/application/animation_playback_controller.dart';
 import 'package:shen_view/src/application/app_config_store.dart';
+import 'package:shen_view/src/application/indexed_animation_codec.dart';
 import 'package:shen_view/src/domain/viewer_settings.dart';
 
 void main() {
@@ -170,6 +171,38 @@ void main() {
     },
   );
 
+  testWidgets('real-time suspension survives an in-flight frame decode', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    var calls = 0;
+    final c = await _controller(
+      tester,
+      realtime: true,
+      beforeFrame: () async {
+        if (++calls == 2) await gate.future;
+      },
+    );
+    c.seekFrame(1);
+    c.setSuspended(true);
+    final paused = c.positionMs;
+    gate.complete();
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 30)),
+    );
+    await tester.pump();
+    expect(c.frame, 1);
+    expect(c.positionMs, paused);
+    expect(c.playing, isTrue);
+    c.setSuspended(false);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 30)),
+    );
+    expect(c.positionMs, greaterThan(paused));
+    c.setPlaying(false);
+  });
+
   testWidgets('disposing during decode releases late images and codec', (
     tester,
   ) async {
@@ -239,6 +272,7 @@ Future<AnimationPlaybackController> _controller(
   WidgetTester tester, {
   bool autoPlay = true,
   int totalPlays = 0,
+  bool realtime = false,
   Future<void> Function()? beforeFrame,
 }) async {
   final recorder = ui.PictureRecorder();
@@ -247,7 +281,7 @@ Future<AnimationPlaybackController> _controller(
   final image = picture.toImageSync(2, 2);
   picture.dispose();
   final c = AnimationPlaybackController(
-    openCodec: () async => _Codec(image, beforeFrame),
+    openCodec: () async => _Codec(image, beforeFrame, realtime: realtime),
     timeline: AnimationTimeline([100, 400, 200], totalPlays: totalPlays),
     autoPlay: autoPlay,
   );
@@ -259,8 +293,22 @@ Future<AnimationPlaybackController> _controller(
   return c;
 }
 
-class _Codec implements ui.Codec {
-  _Codec(this.image, this.beforeFrame);
+class _Codec implements ui.Codec, MediaPlaybackCodec {
+  _Codec(this.image, this.beforeFrame, {this.realtime = false});
+  @override
+  final bool realtime;
+  @override
+  int get audioTrackCount => 0;
+  @override
+  Object? get audioError => null;
+  @override
+  void synchronizePlayback({
+    required int positionMs,
+    required double speed,
+    required bool playing,
+    required bool muted,
+    required int audioTrack,
+  }) {}
   final ui.Image image;
   final Future<void> Function()? beforeFrame;
   bool disposed = false;

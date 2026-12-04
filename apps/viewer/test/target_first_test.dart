@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as paths;
 import 'package:shen_view/src/application/app_config_store.dart';
 import 'package:shen_view/src/application/viewer_controller.dart';
 import 'package:shen_view/src/domain/folder_index_result.dart';
@@ -41,7 +42,9 @@ void main() {
     index = DelayedIndex();
     viewer = ViewerController(
       indexService: index,
-      configStore: AppConfigStore(filePath: '${root.path}/settings.json'),
+      configStore: AppConfigStore(
+        filePath: paths.join(root.path, 'settings.json'),
+      ),
     );
     viewer.recentOpenEnabled = false;
   });
@@ -54,7 +57,7 @@ void main() {
   test(
     'target is available before the scan and reused when sorted list arrives',
     () async {
-      final target = entry('${root.path}/2.png');
+      final target = entry(paths.join(root.path, '2.png'));
       final opening = viewer.openFolder(
         root.path,
         preferredFilePath: target.id,
@@ -66,7 +69,7 @@ void main() {
       expect(viewer.currentEntry, same(target));
       await scanStarted(index, 1);
       index.calls.single.complete(
-        result([entry(target.id), entry('${root.path}/1.png')]),
+        result([entry(target.id), entry(paths.join(root.path, '1.png'))]),
       );
       await opening;
       expect(viewer.currentEntry, same(target));
@@ -78,7 +81,7 @@ void main() {
   test(
     'changed file version is replaced rather than reusing stale pixels',
     () async {
-      final target = entry('${root.path}/2.png');
+      final target = entry(paths.join(root.path, '2.png'));
       final opening = viewer.openFolder(
         root.path,
         preferredFilePath: target.id,
@@ -93,8 +96,8 @@ void main() {
   );
 
   test('old scan cannot replace a newer target', () async {
-    final old = entry('${root.path}/1.png');
-    final next = entry('${root.path}/2.png');
+    final old = entry(paths.join(root.path, '1.png'));
+    final next = entry(paths.join(root.path, '2.png'));
     final first = viewer.openFolder(
       root.path,
       preferredFilePath: old.id,
@@ -117,7 +120,7 @@ void main() {
   test(
     'scan failure leaves the opened target usable with navigation unavailable',
     () async {
-      final target = entry('${root.path}/1.png');
+      final target = entry(paths.join(root.path, '1.png'));
       final opening = viewer.openFolder(
         root.path,
         preferredFilePath: target.id,
@@ -134,8 +137,8 @@ void main() {
   );
 
   test('deleted target reconciles to the remaining collection', () async {
-    final target = entry('${root.path}/1.png');
-    final remaining = entry('${root.path}/2.png');
+    final target = entry(paths.join(root.path, '1.png'));
+    final remaining = entry(paths.join(root.path, '2.png'));
     final opening = viewer.openFolder(
       root.path,
       preferredFilePath: target.id,
@@ -151,7 +154,7 @@ void main() {
   test(
     'unknown extensions keep the scan policy before publishing a target',
     () async {
-      final target = entry('${root.path}/image.unknown');
+      final target = entry(paths.join(root.path, 'image.unknown'));
       final opening = viewer.openFolder(
         root.path,
         preferredFilePath: target.id,

@@ -50,6 +50,38 @@ flutter test integration_test/macos_system_integration_test.dart -d macos --dart
 入口会传入真实样本目录，并使用下方原生测试构建出的 RAW 追踪代理；需先准备 HDR helper。
 单元测试和集成构建顺序执行，避免运行中的 helper 占用链接输出。
 
+### 路径、异步清理与播放状态
+
+路径拼接和本地路径比较使用已有的 [path](https://pub.dev/packages/path)：
+`join` 构造平台路径，`equals` 比较文件位置；不将归档资源 ID 一律当作本地路径。
+首图测试还应覆盖含 `.` 的打开路径，确认规范化后仍能复用同一资源版本。
+
+Widget 测试应先卸载页面，再等待实际 I/O 和缓存维护完成，最后删除测试目录。
+`test/support/viewer_test_workspace.dart` 跟踪配置读写并驱动测试帧直到清理结束；
+取消可选读取的结果不等于关闭底层文件。归档缓存操作的 Future 必须在维护锁关闭后完成，
+失败路径也应释放锁并允许下一项操作继续。
+
+社区工具的适用范围：
+
+- [test_descriptor](https://pub.dev/packages/test_descriptor) 用于声明目录结构与自动清理 sandbox；
+  其清理仍是 `Directory.delete`，不会结束应用自己的后台任务。
+- [file](https://pub.dev/packages/file) 的 `MemoryFileSystem` 适合可注入文件系统的纯逻辑测试；
+  原生解码、文件锁与实际系统路径仍须使用真实文件。
+- [async](https://pub.dev/packages/async) 的 `CancelableOperation` 需要显式 `onCancel` 释放底层资源；
+  将一个 Future 包装成可取消操作不能自动关闭文件或终止进程。
+
+因此上述清理测试复用 Dart Future 与现有服务，不增加依赖。文件占用持续存在应让测试失败，
+不通过忽略删除错误、整组重试或固定延长等待掩盖。
+
+播放控制器测试可以直接验证 `setSuspended`；完整页面回归通过窗口生命周期回调触发暂停与恢复，
+使页面和控制器的状态一致。保留暂停位置不变、恢复继续播放和音频队列清空的断言。
+
+最近打开页面的主题/尺寸矩阵只重复布局与悬停检查，搜索、移除和清空独立验证一次。
+这些页面测试关闭与断言无关的系统目录监听；真实目录变化仍由
+`test/folder_change_watch_test.dart` 和 `test/folder_change_watcher_test.dart` 验证。
+普通回归不导出未参与断言的 PNG。需要视觉复核时设置 `SHENVIEW_CAPTURE_TESTS=1`，
+运行 `test/recent_open_page_test.dart`，查看 `artifacts/recent-open/` 及 `artifacts/style-followup/`。
+
 原生队列 C++ 测试复用生产队列：
 
 ~~~powershell
