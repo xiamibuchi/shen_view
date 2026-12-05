@@ -46,6 +46,8 @@ README.md、docs/ 下普通 Markdown 说明不运行平台构建；macOS、Windo
   两类检查和 Windows、macOS 有各自独立的计划开关；纯平台原生修改不占用公共检查任务。
   计划需要 Quick 时，平台验收等其成功后启动；不需要时允许 Quick 按计划跳过。
   平台验收不等待 Common tests，PR checks 最终要求两者及所需平台全部通过。
+  平台验收用 `!cancelled()` 处理可选依赖跳过，推送新提交时允许取消旧作业；
+  作业级 `always()` 仅保留在汇总检查，避免旧验收阻塞新的并发运行。
   Windows/macOS 各保留一个平台验收 job，执行平台行为、真实解码测试和原有构建、打包验证。
   发布工作流不传 static-checked/test-group，因此合并提交仍在 Windows 重新运行完整检查。
 - 测试以库级 `@Tags` 分组：无标签为公共测试，`platform` 为路径、文件锁、进程、目录监听等

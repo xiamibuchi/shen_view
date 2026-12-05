@@ -52,7 +52,7 @@ jobs:
   windows:
     name: Windows checks and portable
     needs: [sdk-plan, native]
-    if: always() && needs.sdk-plan.result == 'success' && (needs.native.result == 'success' || needs.native.result == 'skipped')
+    if: ${{ !cancelled() && needs.sdk-plan.result == 'success' && (needs.native.result == 'success' || needs.native.result == 'skipped') }}
     runs-on: windows-2025
     timeout-minutes: 90
     defaults:
