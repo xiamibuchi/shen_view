@@ -3,7 +3,7 @@ const { execFileSync } = require('node:child_process');
 
 function planChecks(files) {
   const plan = {
-    quick_required: false, windows_required: false, macos_required: false,
+    quick_required: false, common_required: false, windows_required: false, macos_required: false,
     commit_compat_required: false,
   };
   for (const file of files.length ? files : ['']) {
@@ -21,7 +21,7 @@ function planChecks(files) {
       plan.windows_required = true;
     } else {
       // Shared and unclassified inputs retain the complete check set.
-      plan.quick_required = plan.windows_required = plan.macos_required = true;
+      plan.quick_required = plan.common_required = plan.windows_required = plan.macos_required = true;
     }
   }
   if (plan.commit_compat_required) plan.windows_required = plan.macos_required = true;

@@ -1,3 +1,6 @@
+@Tags(['native'])
+library;
+
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';

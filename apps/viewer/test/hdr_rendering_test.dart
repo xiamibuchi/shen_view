@@ -1,3 +1,6 @@
+@Tags(['native'])
+library;
+
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';

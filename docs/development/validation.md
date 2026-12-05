@@ -16,6 +16,44 @@ powershell -ExecutionPolicy Bypass -File tool/check/check.ps1
 CI 可通过 -Mode Static 或 -Mode Test 分别执行静态检查或完整测试；不传参数仍运行全部。
 原生构建、集成和实屏效果另验，Windows 总流程见 [真机回归](windows-regression.md)。
 
+## CI 测试分组
+
+公共测试在 Ubuntu 执行；平台行为与真实解码在 Windows/macOS 各自的验收 job 中执行。
+`apps/viewer/dart_test.yaml` 声明标签，测试文件以库级注解选择分组：
+
+~~~dart
+@Tags(['native'])
+library;
+~~~
+
+无标签的测试属于公共组；真实解码标为 `native`，文件锁、目录监听、平台路径和进程行为标为
+`platform`。使用 mock 并显式注入目标平台的逻辑测试仍可放公共组。
+混合文件先按依赖最强的用例归组，不能仅为迁移而删除真实解码断言。
+新增依赖原生工具或条件跳过的测试必须声明分组，选择脚本会拒绝未归类的可选依赖。
+
+在仓库根目录执行，依赖与生成文件需先准备好：
+
+~~~sh
+python3 tool/check/flutter_tests.py --group common
+python3 tool/check/flutter_tests.py --group platform --require-native
+~~~
+
+可用 `--flutter <SDK中的flutter路径>` 指定 SDK，`--inventory` 查看将运行的文件。
+默认 `--group all` 运行当前主机上的完整集合；`windows` 用于仅 Windows 随包提供的 GPU worker，
+不把 macOS 的 Metal/Vulkan 验证移出平台验收。公共组与平台组不会重复选中文件。
+本地不带 `--require-native` 时保留可选工具缺失的跳过行为；公共组始终不允许跳过。
+CI 对真实解码强制执行，缺少 ImageMagick、RAW/AVIF/HEIF helper、FFmpeg、resvg 或测试编码器
+不能得到成功结论。完整发布仍运行全部测试和平台验包，不仅运行公共组。
+
+报告默认写入 `artifacts/ci/flutter-<分组>.jsonl` 和对应 `.summary.json`，
+包括实际通过、失败与跳过用例；报告缺失、运行未结束或选中零用例均会失败。
+
+分组方式参考 [Dart test 标签](https://pub.dev/packages/test#tagging-tests)、
+[Flutter 测试分层](https://docs.flutter.dev/testing/overview)。跨 job 产物使用
+[artifact](https://docs.github.com/en/actions/tutorials/store-and-share-data)，
+[缓存](https://docs.github.com/en/actions/concepts/workflows-and-actions/dependency-caching)仅用于加速；
+公共检查与平台验收通过 `PR checks` 集中汇总，必需任务取消不会按成功处理。
+
 ## 专项入口
 
 | 领域 | 测试或工具 |
@@ -77,10 +115,12 @@ Widget 测试应先卸载页面，再等待实际 I/O 和缓存维护完成，�
 使页面和控制器的状态一致。保留暂停位置不变、恢复继续播放和音频队列清空的断言。
 
 最近打开页面的主题/尺寸矩阵只重复布局与悬停检查，搜索、移除和清空独立验证一次。
+设置页的实例选择行为独立验证一次，主题/尺寸布局由分类页矩阵覆盖；不重复执行排序控件
+没有选中语义的状态组合。最近打开、设置、许可和 SVG 测试默认不导出未参与断言的 PNG，
+需要人工看图时设置 `SHENVIEW_CAPTURE_TESTS=1`；已有设置页专项截图环境变量仍可使用。
 这些页面测试关闭与断言无关的系统目录监听；真实目录变化仍由
 `test/folder_change_watch_test.dart` 和 `test/folder_change_watcher_test.dart` 验证。
-普通回归不导出未参与断言的 PNG。需要视觉复核时设置 `SHENVIEW_CAPTURE_TESTS=1`，
-运行 `test/recent_open_page_test.dart`，查看 `artifacts/recent-open/` 及 `artifacts/style-followup/`。
+最近打开页面的截图位于 `artifacts/recent-open/` 及 `artifacts/style-followup/`。
 
 原生队列 C++ 测试复用生产队列：
 

@@ -121,6 +121,7 @@ class _CenteredLicense extends LicenseEntry {
 }
 
 Future<void> _save(WidgetTester tester, String name) async {
+  if (Platform.environment['SHENVIEW_CAPTURE_TESTS'] != '1') return;
   final boundary = tester.renderObject<RenderRepaintBoundary>(
     find.byKey(_capture),
   );

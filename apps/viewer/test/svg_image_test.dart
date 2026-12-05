@@ -1,3 +1,6 @@
+@Tags(['native'])
+library;
+
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -77,12 +80,14 @@ void main() {
           expect(rgba.getUint8(offset + 3), closeTo(probe.$2, 1));
         }
       }
-      await tester.runAsync(() async {
-        final png = await image.toByteData(format: ui.ImageByteFormat.png);
-        Directory('../../artifacts/formats').createSync(recursive: true);
-        File('../../artifacts/formats/svg-patches.png')
-            .writeAsBytesSync(png!.buffer.asUint8List());
-      });
+      if (Platform.environment['SHENVIEW_CAPTURE_TESTS'] == '1') {
+        await tester.runAsync(() async {
+          final png = await image.toByteData(format: ui.ImageByteFormat.png);
+          Directory('../../artifacts/formats').createSync(recursive: true);
+          File('../../artifacts/formats/svg-patches.png')
+              .writeAsBytesSync(png!.buffer.asUint8List());
+        });
+      }
     },
   );
 

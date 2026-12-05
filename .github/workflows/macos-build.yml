@@ -12,6 +12,9 @@ on:
       static-checked:
         type: boolean
         default: false
+      test-group:
+        type: string
+        default: all
       commit-compat:
         type: boolean
         default: true
@@ -45,6 +48,7 @@ jobs:
       SHENVIEW_GAINMAP: ${{ github.workspace }}/apps/viewer/build/macos/Build/Products/Release/ShenView.app/Contents/MacOS/codecs/viewer_gainmap
       SHENVIEW_HEIF_GAINMAP: ${{ github.workspace }}/apps/viewer/build/macos/Build/Products/Release/ShenView.app/Contents/MacOS/codecs/viewer_heif_gainmap
       SHENVIEW_AVIF_ANIMATION: ${{ github.workspace }}/apps/viewer/build/macos/Build/Products/Release/ShenView.app/Contents/MacOS/codecs/viewer_avif_animation
+      SHENVIEW_RESVG: ${{ github.workspace }}/apps/viewer/build/macos/Build/Products/Release/ShenView.app/Contents/MacOS/codecs/resvg
       VK_DRIVER_FILES: ${{ github.workspace }}/apps/viewer/build/macos/Build/Products/Release/ShenView.app/Contents/Resources/codecs/vulkan/icd.d/MoltenVK_icd.json
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -63,7 +67,7 @@ jobs:
           cache: true
       - name: Install native build dependencies
         run: |
-          brew install cmake ccache pkgconf dav1d zimg libplacebo vulkan-loader molten-vk imagemagick-full
+          brew install cmake ccache pkgconf dav1d zimg libplacebo vulkan-loader molten-vk imagemagick-full sevenzip
           if ! command -v pod >/dev/null; then brew install cocoapods; fi
           flutter_bin=$(command -v flutter)
           echo "FLUTTER_ROOT=${flutter_bin%/bin/flutter}" >> "$GITHUB_ENV"
@@ -165,14 +169,15 @@ jobs:
           flutter pub run custom_lint
           flutter analyze --no-pub
       - name: Flutter tests with bundled codecs
+        env:
+          TEST_GROUP: ${{ inputs.test-group }}
         run: |
           test -x "$SHENVIEW_MAGICK"
           test -x "$SHENVIEW_FFMPEG"
           test -x "$SHENVIEW_FFPROBE"
           test -x "$SHENVIEW_GAINMAP"
           test -f "$VK_DRIVER_FILES"
-          cd apps/viewer
-          flutter test --no-pub --reporter expanded 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/ci/tests.log"
+          python3 tool/check/flutter_tests.py --group "$TEST_GROUP" --require-native 2>&1 | tee artifacts/ci/tests.log
       - name: Real app playback and viewer regression
         run: |
           cd apps/viewer

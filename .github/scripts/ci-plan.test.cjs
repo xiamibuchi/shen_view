@@ -7,8 +7,8 @@ const { execFileSync } = require('node:child_process');
 const { planChecks } = require('./ci-plan.cjs');
 const { validateGate } = require('./pr-gate.cjs');
 
-const plan = (quick, windows, macos, compat = false) => ({
-  quick_required: quick, windows_required: windows, macos_required: macos,
+const plan = (quick, windows, macos, compat = false, common = quick) => ({
+  quick_required: quick, common_required: common, windows_required: windows, macos_required: macos,
   commit_compat_required: compat,
 });
 
@@ -78,17 +78,17 @@ function needs(flags) {
   const result = { plan: { result: 'success', outputs: Object.fromEntries(
     Object.entries(flags).map(([key, value]) => [key, String(value)]),
   ) } };
-  for (const name of ['quick', 'windows', 'macos']) {
+  for (const name of ['quick', 'common', 'windows', 'macos']) {
     result[name] = { result: flags[`${name}_required`] ? 'success' : 'skipped' };
   }
   return result;
 }
 
 test('gate requires exactly the planned jobs and rejects all other outcomes', () => {
-  for (const quick of [false, true]) for (const windows of [false, true]) for (const macos of [false, true]) {
-    const expected = needs(plan(quick, windows, macos));
+  for (const quick of [false, true]) for (const common of [false, true]) for (const windows of [false, true]) for (const macos of [false, true]) {
+    const expected = needs(plan(quick, windows, macos, false, common));
     validateGate(expected);
-    for (const name of ['quick', 'windows', 'macos']) {
+    for (const name of ['quick', 'common', 'windows', 'macos']) {
       for (const result of ['success', 'failure', 'cancelled', 'skipped', undefined]) {
         if (result === expected[name].result) continue;
         assert.throws(() => validateGate({ ...expected, [name]: { result } }), `${name}:${result}`);
