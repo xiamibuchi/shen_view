@@ -32,6 +32,8 @@ library;
 新增依赖原生工具或条件跳过的测试必须声明分组，选择脚本会拒绝未归类的可选依赖。
 真实 ZIP/TAR 阅读也会启动归档 helper，不能因测试用 Dart 构造压缩包就归入公共组；
 通过 ViewerController 间接打开压缩包的用例同样属于原生组。仅编码样本或 mock 失败不需要 helper。
+WebView 插件的 mock 不会覆盖 `dart:io Platform`；依赖宿主桌面路由的 SVG 生命周期测试
+仍在平台组运行，显式注入 browserBuilder 的路由逻辑测试可以在公共组执行。
 
 在仓库根目录执行，依赖与生成文件需先准备好：
 
@@ -49,6 +51,8 @@ CI 对真实解码强制执行，缺少 ImageMagick、RAW/AVIF/HEIF helper、FFm
 
 报告默认写入 `artifacts/ci/flutter-<分组>.jsonl` 和对应 `.summary.json`，
 包括实际通过、失败与跳过用例；报告缺失、运行未结束或选中零用例均会失败。
+失败用例的名称、错误和堆栈也写入摘要；GitHub Actions 直接输出检查注释，
+原始日志存储暂时不可达时仍能从 PR 检查看到前十个失败用例的具体原因。
 
 分组方式参考 [Dart test 标签](https://pub.dev/packages/test#tagging-tests)、
 [Flutter 测试分层](https://docs.flutter.dev/testing/overview)。跨 job 产物使用

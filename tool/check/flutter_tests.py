@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -59,7 +60,7 @@ def select_suites(suites, group, system):
 
 
 def summarize(report, suites, group, require_native):
-    suite_paths, tests, outcomes = {}, {}, {}
+    suite_paths, tests, outcomes, messages = {}, {}, {}, {}
     completed = False
     errors = []
     for line in report.read_text(encoding='utf-8').splitlines():
@@ -73,10 +74,14 @@ def summarize(report, suites, group, require_native):
                 tests[test['id']] = test
         elif event['type'] == 'testDone':
             outcomes[event['testID']] = event
+        elif event['type'] == 'error':
+            messages.setdefault(event['testID'], []).append(
+                f'{event["error"]}\n{event.get("stackTrace", "")}'.strip())
         elif event['type'] == 'done':
             completed = event['success'] is True
     counts = {'passed': 0, 'failed': 0, 'skipped': 0}
     skipped = []
+    failed = []
     covered = set()
     for identifier, test in tests.items():
         file = suite_paths[test['suiteID']]
@@ -98,11 +103,23 @@ def summarize(report, suites, group, require_native):
             counts['passed'] += 1
         else:
             counts['failed'] += 1
+            failed.append({'file': str(file), 'name': test['name'],
+                           'message': '\n'.join(messages.get(identifier, []))[:8000]})
     for file in suites.keys() - covered:
         errors.append(f'No test cases reported for selected suite: {file}')
     if not completed or not counts['passed'] or counts['failed']:
         errors.append('Test run did not complete successfully')
-    return {'group': group, **counts, 'skippedTests': skipped, 'errors': errors}
+    return {'group': group, **counts, 'failedTests': failed, 'skippedTests': skipped, 'errors': errors}
+
+
+def annotation(message, file=None):
+    def escape(value):
+        return value.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+
+    location = ''
+    if file is not None:
+        location = ' file=' + escape(Path(file).as_posix()).replace(':', '%3A').replace(',', '%2C')
+    return f'::error{location}::{escape(message)}'
 
 
 def main():
@@ -134,6 +151,11 @@ def main():
     summary = summarize(report, {p: suites[p] for p in selected}, args.group, args.require_native)
     report.with_suffix('.summary.json').write_text(json.dumps(summary, indent=2) + '\n', encoding='utf-8')
     print(json.dumps(summary, indent=2))
+    if os.environ.get('GITHUB_ACTIONS') == 'true':
+        for failure in summary['failedTests'][:10]:
+            print(annotation(f'{failure["name"]}\n{failure["message"]}', failure['file']))
+        for error in summary['errors'][:10]:
+            print(annotation(error))
     return result.returncode or int(bool(summary['errors']))
 
 

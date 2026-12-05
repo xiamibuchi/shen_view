@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from flutter_tests import inventory, select_suites, summarize, VIEWER
+from flutter_tests import annotation, inventory, select_suites, summarize, VIEWER
 
 
 class TestGroupsTest(unittest.TestCase):
@@ -119,6 +119,19 @@ class TestGroupsTest(unittest.TestCase):
         self.assertTrue(any('missing_test.dart' in error for error in summary['errors']))
         report = self.report(file, skipped=True)
         self.assertTrue(summarize(report, {file: {'platform'}}, 'platform', False)['errors'])
+
+    def test_failures_retain_case_details_and_escape_workflow_commands(self):
+        file = self.suite('failed')
+        report = self.report(file, result='error')
+        error = {'type': 'error', 'testID': 1, 'error': 'Expected: true\nActual: false', 'stackTrace': 'test/failed_test.dart:21'}
+        report.write_text(json.dumps(error) + '\n' + report.read_text())
+        summary = summarize(report, {file: set()}, 'common', False)
+        self.assertEqual(summary['failedTests'][0]['name'], 'decodes pixels')
+        self.assertIn('Actual: false', summary['failedTests'][0]['message'])
+        self.assertIn('test/failed_test.dart:21', summary['failedTests'][0]['message'])
+        line = annotation('bad%0A\n::warning::injected', 'test/a,b.dart')
+        self.assertEqual(line, '::error file=test/a%2Cb.dart::bad%250A%0A::warning::injected')
+        self.assertNotIn('\n', line)
 
     def test_repository_inventory_has_no_unclassified_optional_tests(self):
         suites = inventory(VIEWER / 'test')
