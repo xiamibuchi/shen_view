@@ -15,6 +15,9 @@ on:
       static-checked:
         type: boolean
         default: false
+      test-group:
+        type: string
+        default: all
       commit-compat:
         type: boolean
         default: true
@@ -49,7 +52,7 @@ jobs:
   windows:
     name: Windows checks and portable
     needs: [sdk-plan, native]
-    if: always() && needs.sdk-plan.result == 'success' && (needs.native.result == 'success' || needs.native.result == 'skipped')
+    if: ${{ !cancelled() && needs.sdk-plan.result == 'success' && (needs.native.result == 'success' || needs.native.result == 'skipped') }}
     runs-on: windows-2025
     timeout-minutes: 90
     defaults:
@@ -236,8 +239,10 @@ jobs:
           path: |
             build/windows-codecs/downloads
       - name: Flutter tests and native smoke
+        env:
+          TEST_GROUP: ${{ inputs.test-group }}
         run: |
-          & ./tool/ci/windows.ps1 -Phase Test -StaticChecked:('${{ inputs.static-checked }}' -eq 'true') *>&1 | Tee-Object -FilePath (Join-Path $env:GITHUB_WORKSPACE 'artifacts/ci/tests.log')
+          & ./tool/ci/windows.ps1 -Phase Test -TestGroup $env:TEST_GROUP -StaticChecked:('${{ inputs.static-checked }}' -eq 'true') *>&1 | Tee-Object -FilePath (Join-Path $env:GITHUB_WORKSPACE 'artifacts/ci/tests.log')
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Package and verify portable
         run: |

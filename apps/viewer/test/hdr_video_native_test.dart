@@ -1,3 +1,6 @@
+@Tags(['native', 'windows'])
+library;
+
 import 'dart:convert';
 import 'dart:io';
 

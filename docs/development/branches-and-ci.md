@@ -41,10 +41,23 @@ README.md、docs/ 下普通 Markdown 说明不运行平台构建；macOS、Windo
   不为普通业务 PR 单独启动三个提交格式任务。
 - Windows 构建先下载 LFS 样本，使用锁定 Flutter，生成本地化与许可排除表并检查漂移。
 - 检查本 PR 修改的 Dart 文件格式；custom_lint、analyze、Flutter 测试仍覆盖整个工程。
-- Quick checks 在 Ubuntu 执行格式、生成文件、custom_lint 和 analyze，与 Windows 构建并行。
-  Quick、Windows 和 macOS 有各自独立的计划开关；纯平台原生修改不占用 Flutter 静态检查任务。
-  Windows 继续运行全部 Flutter 测试和原生、便携包验证；任一任务失败都会拦截 PR checks。
-  发布工作流不传 static-checked，因此合并提交仍在 Windows 重新运行完整检查。
+- Quick checks 在 Ubuntu 执行格式、生成文件、custom_lint 和 analyze。
+  Common tests 在另一台 Ubuntu runner 执行公共单元和 Widget 测试，不构建桌面应用；两者并行。
+  两类检查和 Windows、macOS 有各自独立的计划开关；纯平台原生修改不占用公共检查任务。
+  计划需要 Quick 时，平台验收等其成功后启动；不需要时允许 Quick 按计划跳过。
+  平台验收不等待 Common tests，PR checks 最终要求两者及所需平台全部通过。
+  平台验收用 `!cancelled()` 处理可选依赖跳过，推送新提交时允许取消旧作业；
+  作业级 `always()` 仅保留在汇总检查，避免旧验收阻塞新的并发运行。
+  Windows/macOS 各保留一个平台验收 job，执行平台行为、真实解码测试和原有构建、打包验证。
+  发布工作流不传 static-checked/test-group，因此合并提交仍在 Windows 重新运行完整检查。
+- 测试以库级 `@Tags` 分组：无标签为公共测试，`platform` 为路径、文件锁、进程、目录监听等
+  平台行为，`native` 为依赖真实解码器的测试。混合文件保守放在平台组，保留其中的公共断言。
+  `windows` 标记当前仅 Windows 随包提供的 HDR video worker 测试；macOS 的 Dolby Vision
+  CLI 解码和包内 Vulkan 初始化仍由原有解码与实机用例验证。
+  `tool/check/flutter_tests.py` 从标签选择实际测试文件，公共组与平台组互斥并覆盖当前主机的全集。
+  公共组不允许跳过；平台 CI 使用 `--require-native`，真实解码用例缺组件而跳过会失败。
+  macOS 安装 sevenzip 以实际运行固实包编码样本，避免整组因缺编码器而跳过。
+  每次测试保留 JSONL 和通过/失败/跳过摘要，普通平台专属跳过仍逐项记录。
 - 需要候选 SDK 时，HDR 依赖和 FFmpeg 在两个独立 Windows job 构建，均成功后才启动应用构建与验包。
   普通 PR 复用已发布 SDK，下载后的 SDK、编译后的 helpers、FFmpeg 运行组件和链接输入均有缓存。
   同一运行的原生产物通过 artifact 传递，接收端核对当前源码、工具链、文件哈希和必要许可；
@@ -55,10 +68,11 @@ README.md、docs/ 下普通 Markdown 说明不运行平台构建；macOS、Windo
   许可、便携标记和空用户目录，并在仅系统 PATH 下运行随包解码样本。
 - macOS 使用 macos-15（arm64）、Flutter 3.47.9 和 Xcode 构建 arm64 Release。Homebrew 提供构建依赖，
   FFmpeg/FFprobe 从锁定源码编译；构建记录保存 Xcode、CMake 和 Homebrew 包版本。
-  使用包内 FFmpeg、FFprobe、ImageMagick 执行完整 Flutter 测试和照片媒体、查看器实机集成测试。
+  使用包内 FFmpeg、FFprobe、ImageMagick、resvg 执行平台/真实解码测试和照片媒体、查看器实机集成测试。
 - macOS CI 用 ditto 生成保留应用签名和符号链接的 ZIP，解压后复核签名、最低系统版本、
   arm64 架构及组件清单哈希。ZIP 和 SHA256SUMS.txt 保留 14 天，属于 ad-hoc 签名测试包。
-- PR checks 始终汇总，所需任务失败、取消或意外跳过均不能合并；仅允许计划明确不需要的任务跳过。
+- PR checks 始终汇总 Quick、Common tests、Windows 和 macOS，所需任务失败、取消或意外跳过
+  均不能合并；仅允许计划明确不需要的任务跳过。
   缺少计划输出也会失败，hook 兼容回归必须同时覆盖 Windows 和 macOS。
 - Windows 构建各阶段耗时写入 Actions 摘要和 artifacts/ci/windows-timings.jsonl。
 

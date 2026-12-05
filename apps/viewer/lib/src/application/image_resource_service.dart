@@ -28,6 +28,7 @@ import 'raw_developer.dart';
 import 'prefetch_planner.dart';
 import 'prefetch_policy.dart';
 import 'resource_budget.dart';
+import 'startup_trace.dart';
 import 'decode_fallback.dart';
 import 'thumbnail_prefetch_service.dart';
 import '../domain/thumbnail_prefetch_mode.dart';
@@ -87,6 +88,15 @@ class ImageResourceService {
   final _rawPreviewRejected = <ImageResourceKey>{};
   final _entries = <String, ImageEntry>{};
   bool _disposed = false;
+  bool _foregroundPending = false;
+
+  void setForegroundPending(bool pending) {
+    if (_disposed || pending == _foregroundPending) return;
+    _foregroundPending = pending;
+    _syncPolicy();
+    if (!pending) _signalRecovery();
+  }
+
   final recovery = ValueNotifier<int>(0);
   final _visibleThumbnails = <String, int>{};
   bool _recoveryScheduled = false;
@@ -117,7 +127,10 @@ class ImageResourceService {
 
   void configureThumbnails(ThumbnailPrefetchMode mode) {
     _thumbnailMode = mode;
-    thumbnails.configure(mode, policy.resourceLevel);
+    thumbnails.configure(
+      mode,
+      _foregroundPending ? PrefetchLevel.onDemand : policy.resourceLevel,
+    );
   }
 
   void setThumbnailCollection(Object collection, List<ImageEntry> entries) {
@@ -348,7 +361,8 @@ class ImageResourceService {
     policy.tick();
     _scheduler.setLimits(
       maxConcurrent: policy.maxConcurrent,
-      maxBackgroundConcurrent: policy.resourceLevel == PrefetchLevel.onDemand
+      maxBackgroundConcurrent:
+          _foregroundPending || policy.resourceLevel == PrefetchLevel.onDemand
           ? 0
           : 1,
     );
@@ -359,7 +373,10 @@ class ImageResourceService {
     final previousBudget = _inflightBudget.limitBytes;
     _inflightBudget.limitBytes = memoryBudgetBytes ~/ 2;
     if (_inflightBudget.limitBytes > previousBudget) _signalRecovery();
-    thumbnails.configure(_thumbnailMode, policy.resourceLevel);
+    thumbnails.configure(
+      _thumbnailMode,
+      _foregroundPending ? PrefetchLevel.onDemand : policy.resourceLevel,
+    );
     if (policy.level == PrefetchLevel.onDemand) {
       for (final request in _requests.keys.toList()) {
         if (!_protectedIds.contains(_requests[request]) &&
@@ -645,9 +662,13 @@ class ImageResourceService {
         },
         request: request,
         priority: priority,
+        canStart: () =>
+            !_foregroundPending ||
+            request.priority.index <= DecodePriority.visible.index,
       );
       if (!_disposed && key.revision == (_revisions[key.path] ?? 0)) {
         _metadata[key] = result;
+        StartupTrace.targetMark('image.metadata_ready', key.path);
         while (_metadata.length > maxMetadataEntries) {
           _metadata.remove(_metadata.keys.first);
         }
@@ -1049,6 +1070,9 @@ class ImageResourceService {
             if (_thumbnailKeys.contains(key) && primed.firstImage != null) {
               _rememberThumbnail(key, primed.firstImage!);
             }
+            if (priority.index <= DecodePriority.visible.index) {
+              StartupTrace.targetMark('image.decode_ready', key.version.path);
+            }
             transferred = true;
             return _ReservedCodec(
               primed,
@@ -1061,6 +1085,7 @@ class ImageResourceService {
           try {
             final lease = await entry.acquireFile(request: request);
             final sourcePath = lease.file.path;
+            StartupTrace.targetMark('image.source_ready', key.version.path);
             try {
               request.throwIfCancelled();
               if (key.region == null &&
@@ -1219,6 +1244,12 @@ class ImageResourceService {
   }
 
   bool _decodeReady(ImageResourceKey key) {
+    final active = _codecRequests[key];
+    if (_foregroundPending &&
+        active != null &&
+        active.priority.index > DecodePriority.visible.index) {
+      return false;
+    }
     final entry = _entries[key.version.path];
     if (entry == null) return true;
     final encoded =

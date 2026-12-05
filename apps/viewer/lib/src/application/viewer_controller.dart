@@ -11,10 +11,12 @@ import '../domain/folder_browse_mode.dart';
 import '../domain/folder_entry.dart';
 import '../domain/folder_index_result.dart';
 import '../domain/image_entry.dart';
+import '../domain/image_format.dart';
 import '../domain/reading_state.dart';
 import '../domain/viewer_settings.dart';
 import '../domain/viewer_location.dart';
 import 'app_config_store.dart';
+import 'startup_trace.dart';
 import 'reading_state_store.dart';
 import 'archive_service.dart';
 import 'archive_image_source.dart';
@@ -80,6 +82,8 @@ class ViewerController extends ChangeNotifier {
   final Map<String, FolderIndexResult> _folderNavigationIndices = {};
   int currentIndex = -1;
   bool isIndexing = false;
+  ImageEntry? _provisionalEntry;
+  bool get navigationPending => _provisionalEntry != null;
   String? errorMessage;
   bool indexTruncated = false;
   ScanTruncationReason? truncationReason;
@@ -657,6 +661,7 @@ class ViewerController extends ChangeNotifier {
   Future<void> openFolder(
     String path, {
     String? preferredFilePath,
+    ImageEntry? initialEntry,
     bool keepArchiveContext = false,
     bool persistRecent = true,
     bool recordRecentOpen = true,
@@ -690,25 +695,55 @@ class ViewerController extends ChangeNotifier {
     );
     final request = DecodeRequest();
     _indexRequest = request;
+    _provisionalEntry = null;
     isIndexing = true;
     errorMessage = null;
     scanProgress = null;
-    // Subscribe before enumerating so changes during the initial scan are
-    // retained and reconciled after the foreground operation commits.
-    if (targetArchive == null) {
-      _syncFolderWatch(
-        targetPath: browseMode.isRecursive && !establishRoot
-            ? _folderRootPath ?? path
-            : path,
-      );
+    if (initialEntry != null &&
+        archiveContext == null &&
+        !browseMode.isRecursive &&
+        initialEntry.format != ImageFormat.unknown &&
+        initialEntry.format != ImageFormat.archive &&
+        (FormatDetector.formatForPath(initialEntry.id) == initialEntry.format ||
+            FormatDetector.formatForPath(initialEntry.id) == ImageFormat.png ||
+            (scanUnknownExtensions &&
+                !FormatDetector.isKnownPath(initialEntry.id))) &&
+        paths.equals(paths.dirname(initialEntry.id), path) &&
+        paths.equals(initialEntry.id, preferredFilePath ?? '')) {
+      _provisionalEntry = initialEntry;
+      folderPath = path;
+      _folderRootPath = paths.normalize(path);
+      _folderNavigationIndices.clear();
+      _navigationIndex = null;
+      _navigationPath = null;
+      entries = List.unmodifiable([initialEntry]);
+      containers = const [];
+      childFolders = const [];
+      currentIndex = 0;
+      indexTruncated = false;
+      truncationReason = null;
+      skippedFolders = const [];
+      notifyListeners();
     }
-    notifyListeners();
     try {
+      // Subscribe before enumerating so changes during the initial scan are
+      // retained and reconciled after the foreground operation commits.
+      if (targetArchive == null) {
+        StartupTrace.mark('viewer.watch.begin');
+        _syncFolderWatch(
+          targetPath: browseMode.isRecursive && !establishRoot
+              ? _folderRootPath ?? path
+              : path,
+        );
+        StartupTrace.mark('viewer.watch.end');
+      }
+      notifyListeners();
       final mode = targetArchive != null ? _archiveIndexMode : browseMode;
       final unknownEnabled = targetArchive != null || scanUnknownExtensions;
       // Always index in file-system order and keep that result as the cache
       // base. Sorting is an in-memory operation, so switching back to folder
       // order does not need another scan.
+      StartupTrace.mark('viewer.index.begin');
       final rawIndexed = await _indexService.indexResult(
         path,
         sortOrder: SortOrder.fileSystem,
@@ -723,6 +758,10 @@ class ViewerController extends ChangeNotifier {
         },
       );
       if (_disposed || generation != _openGeneration) return;
+      StartupTrace.mark(
+        'viewer.index.end',
+        data: {'images': rawIndexed.images.length},
+      );
       var selection = preferredFilePath;
       await readingStates.load();
       if (selection == null && targetArchive == null) {
@@ -737,12 +776,28 @@ class ViewerController extends ChangeNotifier {
         selection = remembered is String ? remembered : null;
       }
       if (_disposed || generation != _openGeneration) return;
-      final indexed = _indexService.sortResult(
+      var indexed = _indexService.sortResult(
         rawIndexed,
         sortOrder,
         mode,
         fileNameSortMode: fileNameSortMode,
       );
+      final provisional = _provisionalEntry;
+      if (provisional != null) {
+        indexed = indexed.copyWith(
+          images: [
+            for (final entry in indexed.images)
+              if (paths.equals(entry.id, provisional.id) &&
+                  entry.modifiedAt == provisional.modifiedAt &&
+                  entry.byteLength == provisional.byteLength &&
+                  entry.format == provisional.format)
+                provisional
+              else
+                entry,
+          ],
+        );
+        _provisionalEntry = null;
+      }
       _cachedBaseResult = rawIndexed;
       _cachedPath = path;
       _cachedMode = mode;
@@ -800,6 +855,9 @@ class ViewerController extends ChangeNotifier {
     } finally {
       if (!_disposed && generation == _openGeneration) {
         isIndexing = false;
+        if (!navigationPending && errorMessage == null) {
+          StartupTrace.mark('viewer.navigation_ready');
+        }
         scanProgress = null;
         _syncFolderWatch();
         if (_watchPending.isNotEmpty || _watchOverflowed) {
@@ -991,6 +1049,7 @@ class ViewerController extends ChangeNotifier {
       return ArchiveOpenOutcome.cancelled;
     }
     final key = stateKey ?? file.path;
+    _provisionalEntry = null;
     final generation = ++_openGeneration;
     _indexRequest?.cancel();
     _archiveRequest?.cancel();
@@ -1513,6 +1572,7 @@ class ViewerController extends ChangeNotifier {
 
   void select(int index) {
     if (_disposed ||
+        navigationPending ||
         index < 0 ||
         index >= entries.length ||
         index == currentIndex) {
@@ -1553,6 +1613,7 @@ class ViewerController extends ChangeNotifier {
     int? fallbackIndex,
     bool preserveUnchangedEntries = false,
   }) {
+    _provisionalEntry = null;
     final navigation = result;
     if (archiveContext == null &&
         browseMode == FolderBrowseMode.recursiveFolders) {
@@ -1587,6 +1648,7 @@ class ViewerController extends ChangeNotifier {
   }
 
   void _replaceEntries(FolderIndexResult result, String? selectedPath) {
+    _provisionalEntry = null;
     final navigation = result;
     if (archiveContext == null &&
         browseMode == FolderBrowseMode.recursiveFolders &&

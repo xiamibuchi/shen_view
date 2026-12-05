@@ -2,6 +2,7 @@
 param(
   [string]$Flutter = 'flutter',
   [ValidateSet('All','Prepare','Build','Test','Package')][string]$Phase = 'All',
+  [ValidateSet('all','platform')][string]$TestGroup = 'all',
   [switch]$StaticChecked
 )
 . (Join-Path $PSScriptRoot '../paths.ps1')
@@ -30,9 +31,11 @@ try {
     if (-not (Test-Path -LiteralPath $env:SHENVIEW_MAGICK)) { throw 'Bundled ImageMagick is missing' }
     Measure-CiStage 'HDR video smoke' { Run node @((Join-Path $PSScriptRoot '../check/hdr_video_smoke.cjs')) }
     Measure-CiStage 'Flutter checks' {
-      $mode = if ($StaticChecked) { 'Test' } else { 'All' }
-      & (Join-Path $PSScriptRoot '../check/check.ps1') -Flutter $Flutter -Mode $mode
-      if ($LASTEXITCODE) { throw 'Flutter checks failed' }
+      if (-not $StaticChecked) {
+        & (Join-Path $PSScriptRoot '../check/check.ps1') -Flutter $Flutter -Mode Static
+        if ($LASTEXITCODE) { throw 'Flutter static checks failed' }
+      }
+      Run python @((Join-Path $PSScriptRoot '../check/flutter_tests.py'),'--group',$TestGroup.ToLowerInvariant(),'--flutter',$Flutter,'--require-native')
     }
     Measure-CiStage 'Native queue tests' {
       $cmake = Resolve-ShenViewCMake

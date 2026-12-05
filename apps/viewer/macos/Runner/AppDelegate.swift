@@ -1,6 +1,8 @@
 import Cocoa
 import FlutterMacOS
 import UniformTypeIdentifiers
+import os.signpost
+import Darwin
 
 @main
 class AppDelegate: FlutterAppDelegate {
@@ -239,5 +241,83 @@ private final class ExternalOpenBridge {
         } else { result(true) }
       }
     }
+  }
+}
+
+// The runtime switch also enables native events before Dart's entry point.
+enum NativeStartupTrace {
+  static let enabled = ProcessInfo.processInfo.environment["SHENVIEW_STARTUP_TRACE"] == "1"
+  private static let log = OSLog(subsystem: "com.shenview.startup", category: "Startup")
+  private static var channel: FlutterMethodChannel?
+  private static var presented = false
+
+  static func mark(_ name: String, uptimeUs: UInt64? = nil, data: [String: Any] = [:]) {
+    guard enabled else { return }
+    os_signpost(.event, log: log, name: "Startup", "%{public}@", name)
+    var event: [String: Any] = [
+      "name": name, "source": "native", "pid": ProcessInfo.processInfo.processIdentifier,
+      "uptimeUs": uptimeUs ?? DispatchTime.now().uptimeNanoseconds / 1000,
+    ]
+    event.merge(data) { _, new in new }
+    if let data = try? JSONSerialization.data(withJSONObject: event),
+       let line = String(data: data, encoding: .utf8) {
+      print("SHENVIEW_TRACE \(line)")
+      fflush(stdout)
+    }
+  }
+
+  static func register(on controller: FlutterViewController) {
+    guard enabled else { return }
+    let bridge = FlutterMethodChannel(name: "shenview/startup_trace",
+                                      binaryMessenger: controller.engine.binaryMessenger)
+    channel = bridge
+    bridge.setMethodCallHandler { [weak controller] call, result in
+      switch call.method {
+      case "clock":
+        result(["enabled": enabled, "uptimeUs": DispatchTime.now().uptimeNanoseconds / 1000])
+      case "snapshot":
+        if enabled, let name = call.arguments as? String {
+          var snapshot = resources()
+          if let window = controller?.view.window {
+            snapshot["windowNumber"] = window.windowNumber
+            snapshot["windowIsKey"] = window.isKeyWindow
+            snapshot["windowIsVisible"] = window.isVisible
+            snapshot["windowIsMiniaturized"] = window.isMiniaturized
+            snapshot["screenScale"] = window.backingScaleFactor
+            snapshot["edrHeadroom"] = window.screen?.maximumExtendedDynamicRangeColorComponentValue
+          }
+          mark(name, data: snapshot)
+        }
+        result(nil)
+      default: result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  private static func resources() -> [String: Any] {
+    var data: [String: Any] = [:]
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+    let status = withUnsafeMutablePointer(to: &info) { pointer in
+      pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+        task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+      }
+    }
+    if status == KERN_SUCCESS {
+      data["rssBytes"] = info.resident_size
+      data["footprintBytes"] = info.phys_footprint
+    }
+    var usage = rusage()
+    if getrusage(RUSAGE_SELF, &usage) == 0 {
+      data["cpuUs"] = Int64(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) * 1_000_000
+        + Int64(usage.ru_utime.tv_usec) + Int64(usage.ru_stime.tv_usec)
+    }
+    return data
+  }
+
+  static func hdrPresented(at time: CFTimeInterval) {
+    guard enabled, !presented, time > 0 else { return }
+    presented = true
+    mark("native.hdr.first_presented", uptimeUs: UInt64(time * 1_000_000))
   }
 }

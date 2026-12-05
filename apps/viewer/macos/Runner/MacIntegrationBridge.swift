@@ -9,14 +9,23 @@ final class MacIntegrationBridge: NSObject, NSSharingServicePickerDelegate, NSSh
   private var picker: NSSharingServicePicker?
   private var sharingResult: FlutterResult?
   private let finderQueue = DispatchQueue(label: "shenview.finder-order")
+  private let associationQueue = DispatchQueue(label: "shenview.associations", qos: .utility)
+  private var activationObserver: NSObjectProtocol?
 
   init(controller: FlutterViewController) {
     self.controller = controller
     channel = FlutterMethodChannel(name: "shenview/mac_integration",
                                   binaryMessenger: controller.engine.binaryMessenger)
     super.init()
-    // Register this bundle's declared candidates without taking over defaults.
-    LSRegisterURL(Bundle.main.bundleURL as CFURL, true)
+    activationObserver = NotificationCenter.default.addObserver(
+      forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main
+    ) { [weak self] notification in
+      guard let self = self, let window = notification.object as? NSWindow,
+            window === self.controller?.view.window else { return }
+      if let observer = self.activationObserver { NotificationCenter.default.removeObserver(observer) }
+      self.activationObserver = nil
+      self.registerAssociations(force: false) {}
+    }
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self = self else { result(nil); return }
       switch call.method {
@@ -24,6 +33,9 @@ final class MacIntegrationBridge: NSObject, NSSharingServicePickerDelegate, NSSh
         self.controller?.view.window?.performClose(nil)
         result(nil)
       case "associations":
+        // An explicit settings query also repairs a removed LaunchServices
+        // record. Normal launches only request a non-forced background update.
+        self.registerAssociations(force: true) {
         let extensions = call.arguments as? [String] ?? []
         let identifier = Bundle.main.bundleIdentifier ?? ""
         var values: [String: [String: Bool]] = [:]
@@ -37,6 +49,7 @@ final class MacIntegrationBridge: NSObject, NSSharingServicePickerDelegate, NSSh
           values[ext] = ["registered": handlers.contains(identifier), "isDefault": current == identifier]
         }
         result(["mode": "macos", "extensions": values])
+        }
       case "setDefaults":
         let extensions = call.arguments as? [String] ?? []
         let documents = Bundle.main.object(forInfoDictionaryKey: "CFBundleDocumentTypes") as? [[String: Any]] ?? []
@@ -48,7 +61,9 @@ final class MacIntegrationBridge: NSObject, NSSharingServicePickerDelegate, NSSh
           }
           identifiers.insert(type.identifier)
         }
-        self.setDefaults(identifiers.sorted()[...], result: result)
+        self.registerAssociations(force: true) {
+          self.setDefaults(identifiers.sorted()[...], result: result)
+        }
       case "share":
         guard let args = call.arguments as? [String: Any], let path = args["path"] as? String,
               FileManager.default.fileExists(atPath: path), let view = self.controller?.view else {
@@ -78,6 +93,20 @@ final class MacIntegrationBridge: NSObject, NSSharingServicePickerDelegate, NSSh
         }
       default: result(FlutterMethodNotImplemented)
       }
+    }
+  }
+
+  deinit {
+    if let observer = activationObserver { NotificationCenter.default.removeObserver(observer) }
+  }
+
+  private func registerAssociations(force: Bool, completion: @escaping () -> Void) {
+    let url = Bundle.main.bundleURL
+    associationQueue.async {
+      NativeStartupTrace.mark("native.associations.begin")
+      let status = LSRegisterURL(url as CFURL, force)
+      NativeStartupTrace.mark("native.associations.end", data: ["status": status, "forced": force])
+      DispatchQueue.main.async(execute: completion)
     }
   }
 

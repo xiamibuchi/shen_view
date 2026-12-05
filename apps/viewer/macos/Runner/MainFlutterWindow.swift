@@ -128,16 +128,21 @@ private final class NativeImageDecodeQueue {
 }
 
 private final class NativeMediaAudio {
-  private let engine = AVAudioEngine()
-  private let player = AVAudioPlayerNode()
-  private let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
+  private final class Graph {
+    let engine = AVAudioEngine()
+    let player = AVAudioPlayerNode()
+    let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
+    init() {
+      engine.attach(player)
+      engine.connect(player, to: engine.mainMixerNode, format: format)
+    }
+  }
+  private var graph: Graph?
   private var owner = -1
   private var generation = 0
   private var queued = 0
   private let channel: FlutterMethodChannel
   init(controller: FlutterViewController) {
-    engine.attach(player)
-    engine.connect(player, to: engine.mainMixerNode, format: format)
     channel = FlutterMethodChannel(name: "shenview/media_audio", binaryMessenger: controller.engine.binaryMessenger)
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self = self else { return }
@@ -146,23 +151,31 @@ private final class NativeMediaAudio {
         guard let id = call.arguments as? Int else { result(FlutterError(code: "arguments", message: "Invalid audio owner", details: nil)); return }
         self.stop()
         do {
-          try self.engine.start()
+          NativeStartupTrace.mark("native.audio.open.begin")
+          let graph = self.graph ?? Graph()
+          self.graph = graph
+          try graph.engine.start()
           self.owner = id
-          self.player.play()
+          graph.player.play()
+          NativeStartupTrace.mark("native.audio.open.end")
           result(nil)
-        } catch { result(FlutterError(code: "audio_device", message: error.localizedDescription, details: nil)) }
+        } catch {
+          self.stop()
+          self.graph = nil
+          result(FlutterError(code: "audio_device", message: error.localizedDescription, details: nil))
+        }
       case "stop":
         if call.arguments as? Int == self.owner { self.stop() }
         result(nil)
       case "write":
         guard let args = call.arguments as? [String: Any], let id = args["owner"] as? Int,
-              id == self.owner, let data = args["bytes"] as? FlutterStandardTypedData,
+              id == self.owner, let graph = self.graph, let data = args["bytes"] as? FlutterStandardTypedData,
               !data.data.isEmpty, data.data.count <= 8192, data.data.count % 4 == 0 else {
           result(FlutterError(code: "audio_session", message: "Invalid PCM session", details: nil)); return
         }
         if self.queued + data.data.count > 48000 { result(false); return }
         let frames = AVAudioFrameCount(data.data.count / 4)
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: self.format, frameCapacity: frames),
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: graph.format, frameCapacity: frames),
               let channels = buffer.floatChannelData else { result(false); return }
         buffer.frameLength = frames
         data.data.withUnsafeBytes { raw in
@@ -176,7 +189,7 @@ private final class NativeMediaAudio {
         }
         self.queued += data.data.count
         let generation = self.generation
-        self.player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+        graph.player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
           DispatchQueue.main.async {
             guard let self = self, self.generation == generation else { return }
             self.queued -= data.data.count
@@ -184,7 +197,9 @@ private final class NativeMediaAudio {
         }
         result(true)
       case "position":
-        let time = self.player.lastRenderTime.flatMap { self.player.playerTime(forNodeTime: $0) }
+        let time = self.graph.flatMap { graph in
+          graph.player.lastRenderTime.flatMap { graph.player.playerTime(forNodeTime: $0) }
+        }
         result(["samples": time?.sampleTime ?? 0, "queuedBytes": self.queued])
       default: result(FlutterMethodNotImplemented)
       }
@@ -192,8 +207,8 @@ private final class NativeMediaAudio {
   }
   private func stop() {
     generation += 1
-    player.stop()
-    engine.stop()
+    graph?.player.stop()
+    graph?.engine.stop()
     queued = 0
     owner = -1
   }
@@ -214,19 +229,29 @@ class MainFlutterWindow: NSWindow {
   deinit { imageDecodeQueue.stop() }
 
   override func awakeFromNib() {
+    NativeStartupTrace.mark("native.window.begin")
     let flutterViewController = FlutterViewController()
+    NativeStartupTrace.mark("native.engine.created")
     let windowFrame = self.frame
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
+    NativeStartupTrace.mark("native.plugins.begin")
     RegisterGeneratedPlugins(registry: flutterViewController)
+    NativeStartupTrace.mark("native.plugins.end")
+    NativeStartupTrace.register(on: flutterViewController)
+    NativeStartupTrace.mark("native.audio.begin")
     mediaAudio = NativeMediaAudio(controller: flutterViewController)
+    NativeStartupTrace.mark("native.audio.end")
     (NSApplication.shared.delegate as? AppDelegate)?.registerInstanceChannel(on: flutterViewController)
     registerNativeImageDecoder(on: flutterViewController)
     registerSystemResources(on: flutterViewController)
     registerMaterialEffects(on: flutterViewController)
     registerWindowControls(on: flutterViewController)
+    NativeStartupTrace.mark("native.hdr.begin")
     hdrDisplay = NativeHdrDisplay(controller: flutterViewController)
+    NativeStartupTrace.mark("native.hdr.end")
     super.awakeFromNib()
+    NativeStartupTrace.mark("native.window.end")
   }
 
   private func registerWindowControls(on controller: FlutterViewController) {
@@ -630,6 +655,13 @@ private final class NativeHdrDisplay {
       .composited(over: CIImage(color: .clear).cropped(to: bounds))
       .cropped(to: bounds)
     context.render(image, to: drawable.texture, commandBuffer: commands, bounds: bounds, colorSpace: colorSpace)
+    if NativeStartupTrace.enabled {
+      drawable.addPresentedHandler { drawable in
+        let time = drawable.presentedTime
+        DispatchQueue.main.async { NativeStartupTrace.hdrPresented(at: time) }
+      }
+    }
+    NativeStartupTrace.mark("native.hdr.submit")
     commands.present(drawable)
     commands.commit()
     frame.view.isHidden = false

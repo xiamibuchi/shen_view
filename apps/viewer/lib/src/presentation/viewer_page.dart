@@ -20,6 +20,7 @@ import '../application/app_config_store.dart';
 import '../application/app_instance_coordinator.dart';
 import '../application/desktop_instance_platform.dart';
 import '../application/animation_playback_controller.dart';
+import '../application/startup_trace.dart';
 import '../application/auto_play_controller.dart';
 import '../application/color_picker_controller.dart';
 import '../domain/picked_color.dart';
@@ -35,6 +36,7 @@ import '../application/external_open_service.dart';
 import '../application/system_share_service.dart';
 import 'macos_viewer_menu.dart';
 import '../application/format_detector.dart';
+import '../application/folder_index_service.dart';
 import '../application/hdr_input_metadata.dart';
 import '../application/hdr_display_policy.dart';
 import '../application/image_resource_service.dart';
@@ -122,9 +124,11 @@ class ViewerPage extends StatefulWidget {
     this.pendingNativeRequests = const [],
     this.additionalPaths = const [],
     this.initialSettings,
+    this.onWindowConfigured,
     this.localeController,
     this.onThemeModeChanged,
     this.archiveService,
+    this.indexService,
     this.configStore,
     this.shortcuts = ViewerShortcutBindings.defaults,
     super.key,
@@ -136,11 +140,13 @@ class ViewerPage extends StatefulWidget {
   final List<List<String>> pendingNativeRequests;
   final List<String> additionalPaths;
   final ArchiveService? archiveService;
+  final FolderIndexService? indexService;
   final AppConfigStore? configStore;
 
   /// Seeds the session without reading the persisted settings; used by tests
   /// and by callers that already resolved a startup configuration.
   final ViewerSettings? initialSettings;
+  final VoidCallback? onWindowConfigured;
   final AppLocaleController? localeController;
   final ValueChanged<ViewerThemeMode>? onThemeModeChanged;
   final ViewerShortcutBindings shortcuts;
@@ -393,6 +399,7 @@ class _ViewerPageState extends State<ViewerPage>
   late final _configStore = widget.configStore ?? AppConfigStore();
   late final _readingStates = ReadingStateStore(_configStore);
   late final _controller = ViewerController(
+    indexService: widget.indexService,
     configStore: _configStore,
     archiveService: widget.archiveService,
     readingStates: _readingStates,
@@ -478,6 +485,7 @@ class _ViewerPageState extends State<ViewerPage>
       !_showingRecentOpen && _controller.entries.isNotEmpty;
 
   void _toggleGrid() {
+    _resources.setForegroundPending(false);
     if (!_gridVisible && !_canEnterGrid) return;
     if (_colorPicker.active) _toggleColorPicker();
     _closeTopBarMenu();
@@ -956,7 +964,10 @@ class _ViewerPageState extends State<ViewerPage>
   }
 
   void _syncReadingContext() {
-    if (_controller.isIndexing || _controller.isOpeningArchive) return;
+    if ((_controller.isIndexing && !_controller.navigationPending) ||
+        _controller.isOpeningArchive) {
+      return;
+    }
     final scope = _controller.readingScopeKey;
     final token = scope ?? _controller.archiveContext?.extractionRoot;
     if (token != _readingContext) {
@@ -1501,15 +1512,39 @@ class _ViewerPageState extends State<ViewerPage>
   }
 
   Future<void> _initialize() async {
+    try {
+      await _initializeViewer();
+    } catch (error, stack) {
+      debugPrint('Unable to initialize viewer: $error\n$stack');
+      if (mounted) {
+        _showErrorNotification(localizedErrorMessage(_l10n, error));
+      }
+    } finally {
+      _releaseStartupFrame();
+    }
+  }
+
+  bool _startupFrameReleased = false;
+
+  void _releaseStartupFrame() {
+    if (_startupFrameReleased) return;
+    _startupFrameReleased = true;
+    widget.onWindowConfigured?.call();
+  }
+
+  Future<void> _initializeViewer() async {
+    StartupTrace.mark('viewer.initialize.begin');
     final settings =
         widget.initialSettings ??
         await ViewerSettings.load(store: _configStore);
     if (!mounted) return;
     _persistedSettings = settings;
-    await windowManager.setPreventClose(true);
-    unawaited(_controller.sweepStaleArchives());
-    _isFullscreen = await windowManager.isFullScreen();
-    _isMaximized = await windowManager.isMaximized();
+    final windowState = Future.wait([
+      windowManager.isFullScreen(),
+      windowManager.isMaximized(),
+    ]);
+    final preventClose = windowManager.setPreventClose(true);
+    final alwaysOnTop = windowManager.setAlwaysOnTop(settings.alwaysOnTop);
     _controller.configureOptions(
       sortOrder: settings.sortOrder,
       fileNameSortMode: settings.fileNameSortMode,
@@ -1520,12 +1555,11 @@ class _ViewerPageState extends State<ViewerPage>
       recentOpenLimit: settings.recentOpenLimit,
     );
     _configureArchive(settings);
-    unawaited(_readSystemResources());
-    _resourceTimer = Timer.periodic(
-      const Duration(seconds: 5),
-      (_) => unawaited(_readSystemResources()),
-    );
-    await windowManager.setAlwaysOnTop(settings.alwaysOnTop);
+    final states = await windowState;
+    _isFullscreen = states[0];
+    _isMaximized = states[1];
+    await preventClose;
+    await alwaysOnTop;
     final actualAlwaysOnTop = await windowManager.isAlwaysOnTop();
     final appliedSettings = actualAlwaysOnTop == settings.alwaysOnTop
         ? settings
@@ -1547,7 +1581,19 @@ class _ViewerPageState extends State<ViewerPage>
     setState(() {
       _showToolbar = !_floatingToolbar;
     });
+    StartupTrace.mark('viewer.window_state_ready');
+    _releaseStartupFrame();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_controller.sweepStaleArchives());
+      unawaited(_readSystemResources());
+      _resourceTimer = Timer.periodic(
+        const Duration(seconds: 5),
+        (_) => unawaited(_readSystemResources()),
+      );
+    });
     await _readingStates.load();
+    StartupTrace.mark('viewer.reading_state_ready');
     if (!mounted) return;
     if (_initialPath != null) {
       await _openPath(_initialPath!);
@@ -1814,9 +1860,14 @@ class _ViewerPageState extends State<ViewerPage>
     }
   }
 
+  int _pathOpenGeneration = 0;
+
   Future<void> _openPath(String path) async {
+    final generation = ++_pathOpenGeneration;
+    StartupTrace.mark('viewer.open_path.begin');
     path = paths.normalize(paths.absolute(path));
     final type = await FileSystemEntity.type(path, followLinks: false);
+    if (!mounted || generation != _pathOpenGeneration) return;
     if (type == FileSystemEntityType.directory) {
       await _openFolderPath(path, establishRoot: true);
       return;
@@ -1824,29 +1875,53 @@ class _ViewerPageState extends State<ViewerPage>
     if (type != FileSystemEntityType.file) return;
     final file = File(path);
     final format = await _formatDetector.detect(file);
+    if (!mounted || generation != _pathOpenGeneration) return;
+    StartupTrace.mark('viewer.target_file_ready');
     if (format == ImageFormat.archive) {
       await _openArchive(file);
       return;
     }
     final insideArchive =
         _controller.archiveContext?.contains(file.path) == true;
+    final stat = await file.stat();
+    if (!mounted || generation != _pathOpenGeneration) return;
+    _cancelSelection();
+    setState(() => _showingRecentOpen = false);
+    _resetView();
     await _controller.openFolder(
       file.parent.path,
       preferredFilePath: file.path,
+      initialEntry:
+          _controller.archiveContext == null &&
+              !_controller.browseMode.isRecursive
+          ? ImageEntry(
+              file: file,
+              format: format,
+              width: null,
+              height: null,
+              byteLength: stat.size,
+              // Folder scan records use millisecond timestamps; identical versions
+              // must share the provisional image's cache key.
+              modifiedAt: DateTime.fromMillisecondsSinceEpoch(
+                stat.modified.millisecondsSinceEpoch,
+              ),
+            )
+          : null,
       keepArchiveContext: insideArchive,
       persistRecent: !insideArchive,
       recordRecentOpen: false,
     );
-    if (!mounted) return;
+    if (!mounted || generation != _pathOpenGeneration) return;
     final index = _controller.entries.indexWhere(
-      (entry) => entry.id == file.path,
+      (entry) => paths.equals(entry.id, file.path),
     );
     if (index >= 0) {
       setState(() => _showingRecentOpen = false);
       _controller.select(index);
       if (!insideArchive) unawaited(_controller.recordRecentImage(file.path));
+    } else if (!paths.equals(_controller.currentEntry?.id ?? '', file.path)) {
+      _resetView();
     }
-    _resetView();
   }
 
   void _showRecentOpen() {
@@ -1884,6 +1959,10 @@ class _ViewerPageState extends State<ViewerPage>
   }
 
   void _onControllerChanged() {
+    final traceEntry = _controller.currentEntry;
+    if (traceEntry != null && traceEntry.format != ImageFormat.archive) {
+      StartupTrace.selectTarget(traceEntry.id);
+    }
     if (_gridVisible) {
       final reading = _controller.currentEntry;
       final selected = _controller.entries
@@ -1942,6 +2021,7 @@ class _ViewerPageState extends State<ViewerPage>
     final entry = _controller.currentEntry;
     final version = entry == null ? null : _resources.version(entry);
     if (version != _metadataVersion) {
+      _resources.setForegroundPending(entry != null);
       if (_colorPicker.active) _colorPicker.resetImage();
       _metadataVersion = version;
       _displayedEntries.remove(entry?.id);
@@ -2144,6 +2224,7 @@ class _ViewerPageState extends State<ViewerPage>
     String path, {
     bool establishRoot = false,
   }) async {
+    ++_pathOpenGeneration;
     _cancelSelection();
     if (establishRoot) {
       await _controller.openFolder(path);
@@ -2156,6 +2237,7 @@ class _ViewerPageState extends State<ViewerPage>
   }
 
   Future<void> _openChapterPath(String path) async {
+    ++_pathOpenGeneration;
     _cancelSelection();
     try {
       final archive = _controller.navigationContainers
@@ -2307,6 +2389,7 @@ class _ViewerPageState extends State<ViewerPage>
   );
 
   Future<void> _select(int index) async {
+    if (_controller.navigationPending) return;
     if (!_autoPlayAdvancing && _autoPlay.scrolling) {
       _autoPlay.pause();
     }
@@ -2400,6 +2483,7 @@ class _ViewerPageState extends State<ViewerPage>
       _openArchiveWithPassword(null, entry: entry);
 
   Future<void> _openArchiveWithPassword(File? file, {ImageEntry? entry}) async {
+    ++_pathOpenGeneration;
     _cancelSelection();
     String? password;
     ArchiveOpenOutcome outcome;
@@ -2508,6 +2592,7 @@ class _ViewerPageState extends State<ViewerPage>
   }
 
   void _move(int offset, {bool singleImage = false}) {
+    if (_controller.navigationPending) return;
     if (_autoPlay.scrolling) _autoPlay.pause();
     _autoPlay.resetInterval();
     if (_controller.entries.isEmpty) return;
@@ -4545,8 +4630,16 @@ class _ViewerPageState extends State<ViewerPage>
   }
 
   void _markAutoPlayDisplayed(String id) {
+    StartupTrace.imageBuilt(id);
+    final version = _metadataVersion;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !_disposing) _displayedEntries.add(id);
+      if (mounted && !_disposing) {
+        _displayedEntries.add(id);
+        if (_controller.currentEntry?.id == id && _metadataVersion == version) {
+          _resources.setForegroundPending(false);
+          _scheduleNeighborPrecache();
+        }
+      }
     });
   }
 
@@ -4967,11 +5060,12 @@ class _ViewerPageState extends State<ViewerPage>
           _metadataFuture ?? _resources.metadata(entry),
         ),
         if (metadataPeer != null)
-          Future<ImageMetadata?>.value(_resources.metadata(metadataPeer))
-              .then<ImageMetadata?>(
-                (value) => value,
-                onError: (Object error, StackTrace stack) => null,
-              ),
+          Future<ImageMetadata?>.value(
+            _resources.metadata(metadataPeer, priority: DecodePriority.visible),
+          ).then<ImageMetadata?>(
+            (value) => value,
+            onError: (Object error, StackTrace stack) => null,
+          ),
       ]);
     }
     return FutureBuilder<List<ImageMetadata?>>(
@@ -5361,6 +5455,7 @@ class _ViewerPageState extends State<ViewerPage>
               loopMode: _session.settings.animationLoopMode,
               defaultSpeed: _session.settings.animationSpeed,
               onError: (_) => _markAutoPlayFailed(entry.id),
+              onDisplayed: () => _markAutoPlayDisplayed(entry.id),
               playing:
                   playAnimation &&
                   !_gridVisible &&
@@ -5573,7 +5668,14 @@ class _ViewerPageState extends State<ViewerPage>
   }
 
   void _markAutoPlayFailed(String id) {
+    final version = _metadataVersion;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          !_disposing &&
+          _controller.currentEntry?.id == id &&
+          _metadataVersion == version) {
+        _resources.setForegroundPending(false);
+      }
       if (mounted && !_disposing && _autoPlayVisibleIds.contains(id)) {
         _autoPlay.pause();
       }
@@ -7099,6 +7201,7 @@ class _ViewerPageState extends State<ViewerPage>
             ? _doublePageStep(offset)
             : offset);
     final canMove =
+        !_controller.navigationPending &&
         anchor >= 0 &&
         ((target >= 0 &&
                 target < _controller.entries.length &&
@@ -7230,8 +7333,9 @@ class _ViewerPageState extends State<ViewerPage>
                                     'autoPlay',
                                     AutoPlayStatusIndicator(
                                       controller: _autoPlay,
-                                      position:
-                                          '${_controller.currentIndex + 1} / ${_controller.entries.length}',
+                                      position: _controller.navigationPending
+                                          ? _l10n.scanProgress(0, 0)
+                                          : '${_controller.currentIndex + 1} / ${_controller.entries.length}',
                                       onOptions: _showAutoPlayOptions,
                                     ),
                                   ),

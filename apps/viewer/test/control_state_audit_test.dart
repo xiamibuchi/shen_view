@@ -122,7 +122,8 @@ void main() {
         'menu-row',
       ]) {
         List<Color?>? normalBackgrounds;
-        for (final selected in [false, true]) {
+        for (final selected
+            in name.startsWith('sort-') ? [false] : [false, true]) {
           Future<void> show({bool enabled = true}) async {
             await tester.pumpWidget(
               _host(

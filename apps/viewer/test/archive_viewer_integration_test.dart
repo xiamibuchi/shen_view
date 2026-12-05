@@ -1,3 +1,6 @@
+@Tags(['native'])
+library;
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -471,7 +474,11 @@ void main() {
     final archive = bar.controller.containers.firstWhere(
       (entry) => entry.name == 'empty.zip',
     );
-    await tester.runAsync(() async => bar.onOpenArchive(archive));
+    // Archive opening can await writes queued by a frame. Keep pumping those
+    // frames while waiting for the resulting notification below.
+    await tester.runAsync(() async {
+      bar.onOpenArchive(archive);
+    });
     await _waitFor(
       tester,
       () => find.byType(AppNotificationCard).evaluate().isNotEmpty,

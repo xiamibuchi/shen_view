@@ -21,6 +21,8 @@ import 'package:window_manager/window_manager.dart';
 
 import 'support/style_review_fonts.dart';
 
+import 'package:shen_view/src/presentation/viewer_bottom_bar.dart';
+
 const _capture = ValueKey('externalOpen.capture');
 const _editor = '测试图像编辑器';
 const _longEditor =
@@ -139,7 +141,17 @@ void main() {
       await tester.pump(const Duration(milliseconds: 20));
       final ready = empty
           ? i >= 5 && find.byType(CircularProgressIndicator).evaluate().isEmpty
-          : find.byType(ZoomableViewport).evaluate().isNotEmpty;
+          : find.byType(ZoomableViewport).evaluate().isNotEmpty &&
+                !tester
+                    .widget<ViewerBottomBar>(find.byType(ViewerBottomBar))
+                    .controller
+                    .isIndexing &&
+                find
+                    .byWidgetPredicate(
+                      (widget) => widget is RawImage && widget.image != null,
+                    )
+                    .evaluate()
+                    .isNotEmpty;
       if (ready) break;
     }
     await tester.pump(const Duration(milliseconds: 300));
