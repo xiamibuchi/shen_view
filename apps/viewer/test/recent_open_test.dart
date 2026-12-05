@@ -1,4 +1,4 @@
-@Tags(['platform'])
+@Tags(['native'])
 library;
 
 import 'dart:convert';

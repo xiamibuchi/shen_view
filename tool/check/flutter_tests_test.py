@@ -40,6 +40,8 @@ class TestGroupsTest(unittest.TestCase):
             ([], "void main() { markTestSkipped('needs helper'); }"),
             ([], "void main() { CodecProcess.locate('ffmpeg', 'SHENVIEW_FFMPEG'); }"),
             (['platform'], "void main() { CodecProcess.locate('ffmpeg', 'SHENVIEW_FFMPEG'); }"),
+            ([], 'void main() { ZipEncoder(); controller.openArchive(file); }'),
+            (['platform'], 'void main() { TarEncoder(); ArchiveService(); }'),
         ]:
             with self.subTest(tags=tags, body=body):
                 self.suite('bad', tags, body)
@@ -49,6 +51,11 @@ class TestGroupsTest(unittest.TestCase):
     def test_iterable_skip_does_not_make_a_test_platform_dependent(self):
         file = self.suite('parser', body='void main() { bytes.skip(8); }')
         self.assertEqual(inventory(self.root), {file: set()})
+
+    def test_archive_fixture_encoding_and_mocked_failure_stay_portable(self):
+        encoder = self.suite('fixture', body='void main() { ZipEncoder(); }')
+        mocked = self.suite('failure', body='void main() { _FailingArchiveService(); controller.openArchive(file); }')
+        self.assertEqual(inventory(self.root), {encoder: set(), mocked: set()})
 
     def report(self, file, skipped=False, result='success', completed=True, extra_pass=False):
         events = [

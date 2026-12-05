@@ -32,6 +32,12 @@ def inventory(directory):
                 raise ValueError(f'Test with optional native dependencies needs the native group: {file}')
         if re.search(r'\bskip\s*:', source) and not tags & {'native', 'platform'}:
             raise ValueError(f'Conditional test needs a native/platform group: {file}')
+        # Even ZIP/TAR sessions use the native archive helper, including calls
+        # through ViewerController. Constructing fixture bytes alone is portable.
+        encoded_archive = re.search(r'\b(?:ZipEncoder|TarEncoder)\(', source)
+        archive_backend = re.search(r'\bArchiveService\(|\.openArchive(?:Entry)?\(', source)
+        if encoded_archive and archive_backend and 'native' not in tags:
+            raise ValueError(f'Real archive sessions need the native group: {file}')
         result[file.resolve()] = tags
     if not result:
         raise ValueError('No test suites found')
