@@ -13,8 +13,8 @@ class MacViewerMenu extends StatelessWidget {
     required this.binding,
     required this.hasImage,
     required this.hasNavigation,
-    required this.readOnly,
     required this.settingsOpen,
+    required this.allowNewWindow,
     required this.share,
   });
 
@@ -23,8 +23,8 @@ class MacViewerMenu extends StatelessWidget {
   final ViewerShortcutBinding Function(ViewerCommand) binding;
   final bool hasImage;
   final bool hasNavigation;
-  final bool readOnly;
   final bool settingsOpen;
+  final bool allowNewWindow;
   final VoidCallback share;
   static const channel = MethodChannel('shenview/mac_integration');
 
@@ -39,12 +39,6 @@ class MacViewerMenu extends StatelessWidget {
       builder: (context, child) {
         final editing = focusedTextEditor != null;
         final viewing = hasImage && !settingsOpen && !editing;
-        void editText(Intent intent) {
-          final focusContext = FocusManager.instance.primaryFocus?.context;
-          if (focusContext != null && focusedTextEditor != null) {
-            Actions.maybeInvoke(focusContext, intent);
-          }
-        }
 
         PlatformMenuItem item(
           String label,
@@ -67,16 +61,6 @@ class MacViewerMenu extends StatelessWidget {
           );
         }
 
-        PlatformMenuItem edit(
-          String label,
-          Intent intent,
-          LogicalKeyboardKey key, {
-          bool shift = false,
-        }) => PlatformMenuItem(
-          label: label,
-          shortcut: SingleActivator(key, meta: true, shift: shift),
-          onSelected: editing ? () => editText(intent) : null,
-        );
         return PlatformMenuBar(
           menus: [
             PlatformMenu(
@@ -133,11 +117,12 @@ class MacViewerMenu extends StatelessWidget {
                   ViewerCommand.openFolder,
                   enabled: !settingsOpen,
                 ),
-                item(
-                  copy('新建窗口', 'New Window'),
-                  ViewerCommand.newWindow,
-                  enabled: !settingsOpen,
-                ),
+                if (allowNewWindow)
+                  item(
+                    copy('新建窗口', 'New Window'),
+                    ViewerCommand.newWindow,
+                    enabled: !settingsOpen,
+                  ),
                 PlatformMenuItemGroup(
                   members: [
                     item(
@@ -172,65 +157,6 @@ class MacViewerMenu extends StatelessWidget {
                       onSelected: () => channel.invokeMethod<void>('close'),
                     ),
                   ],
-                ),
-              ],
-            ),
-            PlatformMenu(
-              label: copy('编辑', 'Edit'),
-              menus: [
-                edit(
-                  copy('撤销', 'Undo'),
-                  const UndoTextIntent(SelectionChangedCause.keyboard),
-                  LogicalKeyboardKey.keyZ,
-                ),
-                edit(
-                  copy('重做', 'Redo'),
-                  const RedoTextIntent(SelectionChangedCause.keyboard),
-                  LogicalKeyboardKey.keyZ,
-                  shift: true,
-                ),
-                PlatformMenuItemGroup(
-                  members: [
-                    edit(
-                      copy('剪切', 'Cut'),
-                      const CopySelectionTextIntent.cut(
-                        SelectionChangedCause.keyboard,
-                      ),
-                      LogicalKeyboardKey.keyX,
-                    ),
-                    PlatformMenuItem(
-                      label: copy('复制', 'Copy'),
-                      shortcut: const SingleActivator(
-                        LogicalKeyboardKey.keyC,
-                        meta: true,
-                      ),
-                      onSelected: editing
-                          ? () => editText(CopySelectionTextIntent.copy)
-                          : viewing
-                          ? () => execute(ViewerCommand.copyFile)
-                          : null,
-                    ),
-                    edit(
-                      copy('粘贴', 'Paste'),
-                      const PasteTextIntent(SelectionChangedCause.keyboard),
-                      LogicalKeyboardKey.keyV,
-                    ),
-                    edit(
-                      copy('全选', 'Select All'),
-                      const SelectAllTextIntent(SelectionChangedCause.keyboard),
-                      LogicalKeyboardKey.keyA,
-                    ),
-                  ],
-                ),
-                item(
-                  copy('复制图片路径', 'Copy Image Path'),
-                  ViewerCommand.copyPath,
-                  enabled: viewing && !readOnly,
-                ),
-                item(
-                  copy('移到废纸篓…', 'Move to Trash…'),
-                  ViewerCommand.deleteFile,
-                  enabled: viewing && !readOnly,
                 ),
               ],
             ),

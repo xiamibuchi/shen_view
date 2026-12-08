@@ -75,10 +75,11 @@ CI 对真实解码强制执行，缺少 ImageMagick、RAW/AVIF/HEIF helper、FFm
 | 配置与多进程 | test/config_resilience_test.dart、test/windows_persistence_concurrency_test.dart、test/app_instance_coordinator_test.dart |
 | 界面与 IME | test/style_review_test.dart、test/settings_page_test.dart、integration_test/settings_ime_test.dart |
 | macOS 系统集成 | test/macos_integration_test.dart、test/system_share_service_test.dart、integration_test/macos_system_integration_test.dart、integration_test/macos_vulkan_runtime_test.dart |
+| macOS 看图功能验收 | integration_test/macos_viewer_acceptance_test.dart：真实应用的主题/窗口尺寸、目录/CBZ 翻页与缩放、WKWebView 复杂 SVG、相机 RAW；[本机验收记录](macos-functional-acceptance-20261205.md) |
 
 macOS 文档类型声明与支持格式保持一致，修改格式清单后在 `apps/viewer/` 执行
 `dart run tool/macos_document_types.dart`，提交更新后的 Info.plist。测试会检查生成内容。
-系统菜单、文件关联、分享与 Finder 排序的行为和实机边界见
+系统菜单、文件关联、分享与本地排序的行为和实机边界见
 [macOS 系统集成](../guide/macos-integration.md)。
 
 在 macOS 上运行原生系统集成测试：
@@ -87,7 +88,7 @@ macOS 文档类型声明与支持格式保持一致，修改格式清单后在 `
 flutter test integration_test/macos_system_integration_test.dart -d macos --dart-define=NATIVE_DECODER_FIXTURES="$(pwd)/testdata/formats"
 ~~~
 
-该测试查询候选与分享服务并验证文本菜单，不修改默认应用或发送文件。
+该测试查询候选与分享服务并验证输入框右键菜单，不修改默认应用或发送文件。
 集成测试会用测试入口构建应用；供日常体验前需重新执行 `flutter build macos --debug`。
 
 完整 Windows 集成测试从仓库根运行 tool/check/windows_integration.ps1。

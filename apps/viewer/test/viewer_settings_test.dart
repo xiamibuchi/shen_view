@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/foundation.dart';
 
 import 'package:shen_view/src/application/app_config_store.dart';
 import 'package:shen_view/src/domain/comic_layout_direction.dart';
@@ -8,6 +9,41 @@ import 'package:shen_view/src/domain/folder_browse_mode.dart';
 import 'package:shen_view/src/domain/viewer_settings.dart';
 
 void main() {
+  test(
+    'macOS legacy folder order becomes local name sorting; Windows retains it',
+    () {
+      final config = <String, dynamic>{
+        'settings': {'sortOrder': 'fileSystem'},
+      };
+      expect(
+        ViewerSettings.fromConfig(
+          config,
+          platform: TargetPlatform.macOS,
+        ).sortOrder,
+        SortOrder.nameAscending,
+      );
+      expect(
+        ViewerSettings.fromConfig(
+          config,
+          platform: TargetPlatform.windows,
+        ).sortOrder,
+        SortOrder.fileSystem,
+      );
+      expect(
+        folderSortOrderOptions(TargetPlatform.macOS),
+        archiveSortOrderOptions,
+      );
+      expect(
+        folderSortOrderOptions(TargetPlatform.windows),
+        contains(SortOrder.fileSystem),
+      );
+      for (final order in archiveSortOrderOptions) {
+        final settings = ViewerSettings(sortOrder: order);
+        expect(settings.forPlatform(TargetPlatform.macOS).sortOrder, order);
+      }
+    },
+  );
+
   for (final field in ['sortOrder', 'comicPageGap', 'both']) {
     test(
       'invalid $field types fall back without discarding valid settings',
@@ -168,7 +204,12 @@ void main() {
       },
     });
     final validated = await ViewerSettings.load(store: store);
-    expect(validated.sortOrder, SortOrder.fileSystem);
+    expect(
+      validated.sortOrder,
+      defaultTargetPlatform == TargetPlatform.macOS
+          ? SortOrder.nameAscending
+          : SortOrder.fileSystem,
+    );
     expect(validated.archiveSortOrder, SortOrder.nameAscending);
     expect(validated.fileNameSortMode, FileNameSortMode.natural);
     final changed = validated.copyWith(

@@ -26,6 +26,36 @@ const _captureKey = ValueKey('settings-capture');
 const _resetKey = ValueKey('settings.resetSection');
 
 void main() {
+  testWidgets(
+    'macOS settings offer only six local sorts for legacy folder order',
+    (tester) async {
+      await tester.pumpWidget(
+        _host(
+          theme: AppTheme.dark(platform: TargetPlatform.macOS),
+          settings: const ViewerSettings(sortOrder: SortOrder.fileSystem),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('settings.nav.browsing')));
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('settings.sortOrder'));
+      await tester.ensureVisible(field);
+      final select = tester.widget<AppSelect<SortOrder>>(field);
+      expect(
+        select.options.map((option) => option.value).toList(),
+        archiveSortOrderOptions,
+      );
+      expect(select.value, SortOrder.nameAscending);
+      expect(find.textContaining('Finder'), findsNothing);
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      expect(find.text('文件夹顺序'), findsNothing);
+      expect(find.text('文件系统顺序'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('instance mode selection updates settings', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;
@@ -300,6 +330,15 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
+      final reviewFont = Platform.environment['MACOS_UI_FONT'];
+      if (reviewFont != null) {
+        await tester.runAsync(() async {
+          await (FontLoader('Roboto')..addFont(
+                File(reviewFont).readAsBytes().then(ByteData.sublistView),
+              ))
+              .load();
+        });
+      }
       var settings = const ViewerSettings(showBottomBar: false);
       await tester.pumpWidget(
         _host(settings: settings, onChanged: (value) => settings = value),
@@ -347,6 +386,15 @@ void main() {
       await tester.ensureVisible(find.byKey(_resetKey));
       await tester.tap(find.byKey(_resetKey));
       await tester.pumpAndSettle();
+      final resetScroll = find.byKey(const ValueKey('settings.resetScroll'));
+      final dialogSurface = find
+          .descendant(of: find.byType(Dialog), matching: find.byType(Material))
+          .first;
+      expect(
+        tester.getRect(resetScroll).right,
+        tester.getRect(dialogSurface).right,
+      );
+      await _capture(tester, 'build/reset-scroll-review-$width.png');
       await tester.tap(find.text('恢复默认').last);
       await tester.pumpAndSettle();
       expect(settings, const ViewerSettings(showBottomBar: false));

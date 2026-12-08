@@ -4,9 +4,21 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+BuildContext? get activeFocusContext {
+  final context = FocusManager.instance.primaryFocus?.context;
+  // A dismissed overlay can leave focus on an inactive, still-mounted element
+  // until the next focus update. Its render tree is already detached.
+  if (context is! Element ||
+      !context.mounted ||
+      context.renderObject?.attached != true) {
+    return null;
+  }
+  return context;
+}
+
 /// Includes the Focus widget nested inside EditableText, not just its own node.
 EditableText? get focusedTextEditor {
-  final context = FocusManager.instance.primaryFocus?.context;
+  final context = activeFocusContext;
   final widget = context?.widget;
   return widget is EditableText
       ? widget

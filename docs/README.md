@@ -47,6 +47,7 @@
 - [配置存储与排查](development/troubleshooting.md)
 - [验证入口与验收边界](development/validation.md)
 - [Windows 真机回归](development/windows-regression.md)
+- [macOS 0.2 本机功能验收](development/macos-functional-acceptance-20261205.md)
 - [Flutter 看图启动优化方案](development/flutter-startup-optimization-plan.md)
 - [Flutter 启动优化实施与验证](development/flutter-startup-results-20261204.md)
 - [Flutter 三批优化后的冷启动复测](development/flutter-startup-benchmark-20261204.md)
