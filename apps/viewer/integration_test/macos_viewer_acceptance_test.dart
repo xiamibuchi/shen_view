@@ -66,6 +66,8 @@ void main() {
                       : '${images.path}/001.png',
                   initialThemeMode: mode,
                   initialSettings: ViewerSettings(
+                    openRecentOnNewWindow: false,
+                    showThumbnails: true,
                     localeCode: 'zh',
                     themeMode: mode,
                     showDirectoryPanel: false,
@@ -254,6 +256,8 @@ void main() {
             key: ValueKey(name),
             initialPath: File('testdata/formats/$name').absolute.path,
             initialSettings: const ViewerSettings(
+              openRecentOnNewWindow: false,
+              showThumbnails: true,
               localeCode: 'zh',
               watchFolderChanges: false,
               recentOpenEnabled: false,

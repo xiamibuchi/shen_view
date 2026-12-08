@@ -77,7 +77,10 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    var settings = const ViewerSettings(directoryPanelWidth: 480);
+    var settings = const ViewerSettings(
+      directoryPanelWidth: 480,
+      showDirectoryPanel: true,
+    );
     await tester.pumpWidget(
       _host(settings: settings, onChanged: (value) => settings = value),
     );
@@ -113,18 +116,18 @@ void main() {
     expect(control('显示目录导航').value, isFalse);
     expect(control('固定目录栏').value, isTrue);
     await _reset(tester);
-    expect(settings.showDirectoryPanel, isTrue);
+    expect(settings.showDirectoryPanel, isFalse);
     expect(settings.pinDirectoryPanel, isFalse);
     expect(settings.directoryPanelWidth, 480);
     await _open(tester, 'appearance');
-    expect(control('显示目录导航').value, isTrue);
+    expect(control('显示目录导航').value, isFalse);
     expect(control('固定目录栏').value, isFalse);
     await tester.ensureVisible(find.text('固定目录栏'));
     await tester.tap(find.text('固定目录栏'));
     await tester.pumpAndSettle();
     await _reset(tester);
     await _open(tester, 'browsing');
-    expect(control('显示目录导航').value, isTrue);
+    expect(control('显示目录导航').value, isFalse);
     expect(control('固定目录栏').value, isFalse);
     expect(tester.takeException(), isNull);
   });
@@ -161,7 +164,7 @@ void main() {
     );
     await _reset(tester);
     expect(settings.toolbarMode, ToolbarMode.normal);
-    expect(settings.showDirectoryPanel, isTrue);
+    expect(settings.showDirectoryPanel, isFalse);
     expect(settings.pinDirectoryPanel, isFalse);
     expect(settings.defaultViewerMode, ViewerMode.doublePage);
     await _open(tester, 'reading');
@@ -183,9 +186,9 @@ void main() {
     await _open(tester, 'browsing');
     await tester.tap(find.text('显示目录导航'));
     await tester.pumpAndSettle();
-    expect(settings.showDirectoryPanel, isFalse);
-    await _reset(tester);
     expect(settings.showDirectoryPanel, isTrue);
+    await _reset(tester);
+    expect(settings.showDirectoryPanel, isFalse);
     expect(settings.pinDirectoryPanel, isFalse);
     expect(settings.directoryPanelWidth, 500);
     expect(tester.takeException(), isNull);

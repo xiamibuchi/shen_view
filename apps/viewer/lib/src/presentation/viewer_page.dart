@@ -1650,16 +1650,64 @@ class _ViewerPageState extends State<ViewerPage>
     }
   }
 
+  Future<void> _settingsApplyQueue = Future<void>.value();
+
   Future<void> _applySettings(
     ViewerSettings settings, {
-    bool preserveRecentOpen = false,
+    bool resetAll = false,
+  }) {
+    // Native window queries and folder rescans can finish out of order. Apply
+    // settings in edit order so an older snapshot cannot overwrite newer edits.
+    _settingsApplyQueue = _settingsApplyQueue
+        .then((_) async {
+          if (!mounted || _closingWindow) return;
+          await _applySettingsNow(settings, resetAll: resetAll);
+        })
+        .catchError((Object error, StackTrace stack) {
+          debugPrint('Unable to apply settings: $error\n$stack');
+          if (mounted) {
+            _showErrorNotification(
+              recentCopy(
+                context,
+                '设置未能完整应用或保存，请重试。',
+                'Unable to fully apply or save settings. Please retry.',
+              ),
+            );
+          }
+        });
+    return _settingsApplyQueue;
+  }
+
+  Future<void> _applySettingsNow(
+    ViewerSettings settings, {
+    required bool resetAll,
   }) async {
     settings = settings.forPlatform(defaultTargetPlatform);
-    if (settings.showDirectoryPanel != _session.settings.showDirectoryPanel) {
+    final previous = _session.settings;
+    if (settings.showDirectoryPanel != previous.showDirectoryPanel ||
+        resetAll) {
       _ordinaryLayout.directoryVisible = settings.showDirectoryPanel;
       _ordinaryLayout.directoryDismissed = !settings.showDirectoryPanel;
     }
-    if (settings == _session.settings) return;
+    if (settings.showThumbnails != previous.showThumbnails || resetAll) {
+      _ordinaryLayout.thumbnailsVisible = settings.showThumbnails;
+    }
+    if (settings.showInfoPanel != previous.showInfoPanel || resetAll) {
+      _ordinaryLayout.infoVisible = settings.showInfoPanel;
+    }
+    final borderlessChanged = settings.borderless != _isBorderless;
+    if (borderlessChanged) {
+      _borderlessLayout = settings.borderless
+          ? (_ViewerPanelLayout(
+              thumbnailsVisible: false,
+              directoryPinned: false,
+            )..infoVisible = settings.showBorderlessInfoPanel)
+          : null;
+    } else if (_borderlessLayout != null &&
+        settings.showBorderlessInfoPanel != previous.showBorderlessInfoPanel) {
+      _borderlessLayout!.infoVisible = settings.showBorderlessInfoPanel;
+    }
+    if (settings == previous && !resetAll) return;
     final recentLimitChanged =
         settings.recentOpenLimit != _session.settings.recentOpenLimit;
     _controller.recentOpenEnabled = settings.recentOpenEnabled;
@@ -1683,15 +1731,21 @@ class _ViewerPageState extends State<ViewerPage>
     if (currentAlwaysOnTop != settings.alwaysOnTop) {
       await windowManager.setAlwaysOnTop(settings.alwaysOnTop);
     }
+    if (!mounted || _closingWindow) return;
     widget.localeController?.setPreference(settings.localeCode);
     widget.onThemeModeChanged?.call(settings.themeMode);
     _session.applySettings(settings);
+    if (_colorPicker.format != settings.colorPickerFormat) {
+      _colorPicker.setFormat(settings.colorPickerFormat);
+    }
     _autoPlay.configure(settings.autoPlay, _session.mode);
     setState(() {
       _showToolbar = !_floatingToolbar;
     });
+    if (borderlessChanged) await _syncWindowFrame();
     await _persistSettings(settings);
-    if (recentLimitChanged && !preserveRecentOpen) {
+    if (!mounted || _closingWindow) return;
+    if (recentLimitChanged && !resetAll) {
       await _controller.recentOpen.trim(settings.recentOpenLimit);
     }
     await _controller.setOptions(
@@ -1701,6 +1755,7 @@ class _ViewerPageState extends State<ViewerPage>
       scanUnknownExtensions: settings.scanUnknownExtensions,
       watchFolderChanges: settings.watchFolderChanges,
     );
+    if (!mounted || _closingWindow) return;
     _configureArchive(settings);
   }
 
@@ -1720,8 +1775,7 @@ class _ViewerPageState extends State<ViewerPage>
             shortcuts: _shortcuts,
             settings: _session.settings,
             onChanged: _applySettings,
-            onResetAll: (settings) =>
-                _applySettings(settings, preserveRecentOpen: true),
+            onResetAll: (settings) => _applySettings(settings, resetAll: true),
             decoderRegistry: _registry,
             archiveCacheUsageBytes: cache.bytes,
             onClearArchiveCache: _controller.clearArchiveCache,
@@ -7195,7 +7249,7 @@ class _ViewerPageState extends State<ViewerPage>
       onCancelArchiveOpening: _controller.cancelArchiveOpen,
       onSelect: _select,
       showFileNames: _session.settings.showThumbnailFileNames,
-      viewportVisible: _thumbnailsVisible && _session.settings.showBottomBar,
+      viewportVisible: _thumbnailsVisible,
       interaction: _session.settings.interaction,
       onNavigate: _move,
     ),

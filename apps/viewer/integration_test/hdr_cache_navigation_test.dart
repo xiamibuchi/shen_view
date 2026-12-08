@@ -38,6 +38,8 @@ void main() {
         ShenViewApp(
           initialPath: File('${fixtures.path}/hdr_dovi_p81.hevc').absolute.path,
           initialSettings: const ViewerSettings(
+            openRecentOnNewWindow: false,
+            showThumbnails: true,
             localeCode: 'zh',
             autoHdr: true,
             showDirectoryPanel: false,

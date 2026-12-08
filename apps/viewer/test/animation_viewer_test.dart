@@ -222,6 +222,8 @@ void main() {
       tester,
       'format_animated.gif',
       settings: const ViewerSettings(
+        openRecentOnNewWindow: false,
+        showThumbnails: true,
         showDirectoryPanel: false,
         animationAutoPlay: false,
         animationSpeed: 0.5,
@@ -272,6 +274,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
+    await _wait(
+      tester,
+      () =>
+          find.byType(AnimationPlaybackBar).evaluate().isEmpty &&
+          c.speed == 1.5,
+    );
     expect(find.byType(AnimationPlaybackBar), findsNothing);
     expect(c.speed, 1.5);
     expect(c.playing, isFalse);
@@ -295,6 +303,8 @@ void main() {
       'format_animated.gif',
       siblings: ['format_animated.webp'],
       settings: const ViewerSettings(
+        openRecentOnNewWindow: false,
+        showThumbnails: true,
         showDirectoryPanel: false,
         animationAutoPlay: false,
         defaultViewerMode: ViewerMode.doublePage,
@@ -453,6 +463,8 @@ Future<void> _open(
   bool dark = true,
   List<String> siblings = const [],
   ViewerSettings settings = const ViewerSettings(
+    openRecentOnNewWindow: false,
+    showThumbnails: true,
     showDirectoryPanel: false,
     animationAutoPlay: false,
   ),

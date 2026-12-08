@@ -41,11 +41,11 @@ void main() {
     const defaults = ViewerSettings();
     expect(defaults.recentOpenEnabled, isTrue);
     expect(defaults.recentOpenLimit, 20);
-    expect(defaults.openRecentOnNewWindow, isFalse);
+    expect(defaults.openRecentOnNewWindow, isTrue);
     final settings = defaults.copyWith(
       recentOpenEnabled: false,
       recentOpenLimit: 50,
-      openRecentOnNewWindow: true,
+      openRecentOnNewWindow: false,
     );
     await settings.save(store: config);
     final loaded = await ViewerSettings.load(store: config);

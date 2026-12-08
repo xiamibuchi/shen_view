@@ -139,6 +139,8 @@ Future<void> _pumpViewer(WidgetTester tester, Directory directory) async {
         configStore: AppConfigStore(filePath: '${directory.path}/viewer.json'),
         initialPath: '${directory.path}/a-icon.svg',
         initialSettings: const ViewerSettings(
+          openRecentOnNewWindow: false,
+          showThumbnails: true,
           showDirectoryPanel: false,
           sortOrder: SortOrder.nameAscending,
         ),

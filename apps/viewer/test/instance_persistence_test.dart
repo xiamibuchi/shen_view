@@ -44,11 +44,11 @@ void main() {
     'thumbnail and borderless preferences survive reload independently',
     () async {
       final initial = await ViewerSettings.load(store: config);
-      expect(initial.showThumbnails, isTrue);
+      expect(initial.showThumbnails, isFalse);
       expect(initial.borderless, isFalse);
       expect(initial.showInfoPanel, isFalse);
       final changed = initial.copyWith(
-        showThumbnails: false,
+        showThumbnails: true,
         borderless: true,
         showInfoPanel: true,
         showBorderlessInfoPanel: true,
@@ -60,7 +60,7 @@ void main() {
       final normal = restored.copyWith(borderless: false);
       await normal.save(store: config, previous: restored);
       final reloaded = await ViewerSettings.load(store: config);
-      expect(reloaded.showThumbnails, isFalse);
+      expect(reloaded.showThumbnails, isTrue);
       expect(reloaded.borderless, isFalse);
       expect(reloaded.showInfoPanel, isTrue);
       expect(reloaded.showBorderlessInfoPanel, isTrue);
