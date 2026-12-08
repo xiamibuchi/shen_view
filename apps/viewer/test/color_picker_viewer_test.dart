@@ -11,6 +11,7 @@ import 'package:shen_view/l10n/app_localizations.dart';
 import 'package:shen_view/src/application/app_config_store.dart';
 import 'package:shen_view/src/application/archive_service.dart';
 import 'package:shen_view/src/domain/viewer_settings.dart';
+import 'package:shen_view/src/domain/viewer_shortcuts.dart';
 import 'package:shen_view/src/presentation/animation_playback_bar.dart';
 import 'package:shen_view/src/presentation/color_picker_overlay.dart';
 import 'package:shen_view/src/presentation/color_picker_target.dart';
@@ -51,6 +52,49 @@ void main() {
           return null;
         });
   });
+
+  testWidgets(
+    'single-process viewer ignores default and remapped new-window shortcuts',
+    (tester) async {
+      for (final (logical, physical) in [
+        (LogicalKeyboardKey.keyN, PhysicalKeyboardKey.keyN),
+        (LogicalKeyboardKey.keyB, PhysicalKeyboardKey.keyB),
+      ]) {
+        await _open(
+          tester,
+          shortcuts: ViewerShortcutBindings(
+            newWindow: ViewerShortcutBinding(key: logical, control: true),
+          ),
+        );
+        final focus = tester
+            .widgetList<Focus>(
+              find.descendant(
+                of: find.byType(ViewerPage),
+                matching: find.byType(Focus),
+              ),
+            )
+            .singleWhere(
+              (widget) => widget.autofocus && widget.onKeyEvent != null,
+            );
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        expect(
+          focus.onKeyEvent!(
+            focus.focusNode!,
+            KeyDownEvent(
+              physicalKey: physical,
+              logicalKey: logical,
+              timeStamp: Duration.zero,
+            ),
+          ),
+          KeyEventResult.ignored,
+        );
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
 
   for (final dark in [true, false]) {
     testWidgets(
@@ -364,6 +408,7 @@ Future<void> _open(
   bool animation = false,
   bool dark = true,
   InstanceMode instanceMode = InstanceMode.singleProcess,
+  ViewerShortcutBindings shortcuts = ViewerShortcutBindings.defaults,
 }) async {
   tester.view.physicalSize = const Size(1060, 760);
   tester.view.devicePixelRatio = 1;
@@ -439,6 +484,7 @@ Future<void> _open(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         home: ViewerPage(
           key: ValueKey(path),
+          shortcuts: shortcuts,
           initialPath: path,
           initialSettings: ViewerSettings(
             showDirectoryPanel: false,

@@ -44,7 +44,9 @@ final class MacIntegrationBridge: NSObject, NSSharingServicePickerDelegate, NSSh
             values[ext] = ["registered": false, "isDefault": false]
             continue
           }
-          let current = LSCopyDefaultRoleHandlerForContentType(type.identifier as CFString, .viewer)?.takeRetainedValue() as String?
+          // A viewer-role handler can differ from Finder's default opener.
+          let current = NSWorkspace.shared.urlForApplication(toOpen: type)
+            .flatMap { Bundle(url: $0)?.bundleIdentifier }
           let handlers = LSCopyAllRoleHandlersForContentType(type.identifier as CFString, .viewer)?.takeRetainedValue() as? [String] ?? []
           values[ext] = ["registered": handlers.contains(identifier), "isDefault": current == identifier]
         }

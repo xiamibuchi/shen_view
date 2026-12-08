@@ -1,7 +1,8 @@
 import 'dart:convert';
 import 'dart:developer' as developer;
 
-import 'package:flutter/foundation.dart' show mapEquals;
+import 'package:flutter/foundation.dart'
+    show mapEquals, defaultTargetPlatform, TargetPlatform;
 
 import '../application/app_config_store.dart';
 import 'comic_layout_direction.dart';
@@ -189,9 +190,12 @@ class ViewerSettings {
     return fromConfig(config);
   }
 
-  static ViewerSettings fromConfig(Map<String, dynamic> config) {
+  static ViewerSettings fromConfig(
+    Map<String, dynamic> config, {
+    TargetPlatform? platform,
+  }) {
     try {
-      return _fromConfig(config);
+      return _fromConfig(config).forPlatform(platform ?? defaultTargetPlatform);
     } catch (error, stack) {
       developer.log(
         'Unable to parse settings; using defaults.',
@@ -201,6 +205,11 @@ class ViewerSettings {
       );
       return const ViewerSettings();
     }
+  }
+
+  ViewerSettings forPlatform(TargetPlatform platform) {
+    final order = normalizeFolderSortOrder(sortOrder, platform);
+    return order == sortOrder ? this : copyWith(sortOrder: order);
   }
 
   static ViewerSettings _fromConfig(Map<String, dynamic> config) {

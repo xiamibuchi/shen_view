@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,11 +9,13 @@ import 'package:integration_test/integration_test.dart';
 import 'package:shen_view/src/application/file_association_service.dart';
 import 'package:shen_view/src/domain/viewer_shortcuts.dart';
 import 'package:shen_view/src/presentation/macos_viewer_menu.dart';
+import 'package:shen_view/src/presentation/components/app_input.dart';
+import 'package:shen_view/src/presentation/theme/app_theme.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets(
-    'macOS type registration, native edit menu and share providers',
+    'macOS type registration, app text context menu and share providers',
     (tester) async {
       const service = FileAssociationService();
       final before = await service.read();
@@ -37,12 +40,13 @@ void main() {
       );
       expect(fallback, isNull);
 
-      final controller = TextEditingController(text: 'Native menu copy 图片');
+      final controller = TextEditingController(text: 'Context menu 图片');
       final focus = FocusNode();
       addTearDown(controller.dispose);
       addTearDown(focus.dispose);
       await tester.pumpWidget(
         MaterialApp(
+          theme: AppTheme.light(platform: TargetPlatform.macOS),
           home: MacViewerMenu(
             execute: (_) {},
             binding: (command) => ViewerShortcutBindings.defaults.binding(
@@ -51,41 +55,69 @@ void main() {
             ),
             hasImage: true,
             hasNavigation: true,
-            readOnly: false,
             settingsOpen: false,
+            allowNewWindow: false,
             share: () {},
             child: Scaffold(
-              body: TextField(controller: controller, focusNode: focus),
+              body: Center(
+                child: SizedBox(
+                  width: 320,
+                  child: AppInput(controller: controller, focusNode: focus),
+                ),
+              ),
             ),
           ),
         ),
       );
-      focus.requestFocus();
-      await tester.pump();
-      controller.selection = TextSelection(
-        baseOffset: 0,
-        extentOffset: controller.text.length,
-      );
-      await tester.pump();
+      final menu = tester.widget<PlatformMenuBar>(find.byType(PlatformMenuBar));
+      expect(menu.menus.map((item) => item.label), isNot(contains('Edit')));
       final previous = await Clipboard.getData(Clipboard.kTextPlain);
-      try {
-        final menu = tester.widget<PlatformMenuBar>(
-          find.byType(PlatformMenuBar),
-        );
-        final copy = menu.menus
-            .expand(
-              (item) =>
-                  item.descendants.expand((child) => [child, ...child.members]),
-            )
-            .firstWhere((item) => item.label == 'Copy');
-        copy.onSelected!();
+      const text = 'Context menu 图片';
+      Future<void> openTextMenu() async {
+        focus.requestFocus();
         await tester.pump();
-        final copied = await Clipboard.getData(Clipboard.kTextPlain);
-        expect(
-          copied?.text == controller.text,
-          isTrue,
-          reason: 'The edit menu must copy the focused Flutter selection',
+        await tester.tapAt(
+          tester.getTopLeft(find.byType(EditableText)) + const Offset(20, 12),
+          buttons: kSecondaryMouseButton,
+          kind: PointerDeviceKind.mouse,
         );
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> selectAction(String label) async {
+        final action = find.text(label);
+        expect(
+          action,
+          findsOneWidget,
+          reason: tester
+              .widgetList<Text>(find.byType(Text))
+              .map((text) => text.data)
+              .join(', '),
+        );
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+      }
+
+      try {
+        focus.requestFocus();
+        await tester.pump();
+        controller.selection = const TextSelection.collapsed(offset: 0);
+        await tester.pump();
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+        await tester.pump();
+        expect(controller.selection.textInside(controller.text), text);
+        await openTextMenu();
+        await selectAction('Copy');
+        expect((await Clipboard.getData(Clipboard.kTextPlain))?.text, text);
+        await openTextMenu();
+        await selectAction('Cut');
+        expect(controller.text, isEmpty);
+        expect((await Clipboard.getData(Clipboard.kTextPlain))?.text, text);
+        await openTextMenu();
+        await selectAction('Paste');
+        expect(controller.text, text);
       } finally {
         await Clipboard.setData(ClipboardData(text: previous?.text ?? ''));
       }
@@ -98,7 +130,9 @@ void main() {
       );
       final report = <String, Object>{
         'registeredExtensions': before.registered.toList()..sort(),
-        'nativeTextCopy': true,
+        'nativeEditMenuAbsent': true,
+        'appTextContextMenu': ['copy', 'cut', 'paste'],
+        'textSelectAllShortcut': true,
         'sharingServices': providers!,
         'missingFinderWindowFallsBack': true,
         'defaultsUnchanged': true,

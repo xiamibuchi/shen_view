@@ -5,7 +5,7 @@ import 'dart:math' as math;
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
-import 'package:flutter/foundation.dart' show setEquals;
+import 'package:flutter/foundation.dart' show setEquals, defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -1535,8 +1535,9 @@ class _ViewerPageState extends State<ViewerPage>
   Future<void> _initializeViewer() async {
     StartupTrace.mark('viewer.initialize.begin');
     final settings =
-        widget.initialSettings ??
-        await ViewerSettings.load(store: _configStore);
+        (widget.initialSettings ??
+                await ViewerSettings.load(store: _configStore))
+            .forPlatform(defaultTargetPlatform);
     if (!mounted) return;
     _persistedSettings = settings;
     final windowState = Future.wait([
@@ -1653,6 +1654,7 @@ class _ViewerPageState extends State<ViewerPage>
     ViewerSettings settings, {
     bool preserveRecentOpen = false,
   }) async {
+    settings = settings.forPlatform(defaultTargetPlatform);
     if (settings.showDirectoryPanel != _session.settings.showDirectoryPanel) {
       _ordinaryLayout.directoryVisible = settings.showDirectoryPanel;
       _ordinaryLayout.directoryDismissed = !settings.showDirectoryPanel;
@@ -3293,8 +3295,9 @@ class _ViewerPageState extends State<ViewerPage>
     SortOrder.modifiedOldest => FluentIcons.arrow_sort_up_20_regular,
   };
 
-  List<SortOrder> get _availableSortOrders =>
-      _controller.isArchiveView ? archiveSortOrderOptions : sortOrderOptions;
+  List<SortOrder> get _availableSortOrders => _controller.isArchiveView
+      ? archiveSortOrderOptions
+      : folderSortOrderOptions(Theme.of(context).platform);
 
   List<Widget> _sortMenuChildren() => [
     for (final order in _availableSortOrders)
@@ -4014,7 +4017,7 @@ class _ViewerPageState extends State<ViewerPage>
 
   void _focusSearch() {
     final inDirectory =
-        FocusManager.instance.primaryFocus?.context
+        activeFocusContext
             ?.findAncestorWidgetOfExactType<ChapterDirectoryTree>() !=
         null;
     if (_directoryIsShown &&
@@ -4220,6 +4223,10 @@ class _ViewerPageState extends State<ViewerPage>
       return KeyEventResult.handled;
     }
     final command = _shortcuts.commandFor(event, platform: _shortcutPlatform);
+    if (command == ViewerCommand.newWindow &&
+        _session.settings.instanceMode != InstanceMode.multiProcess) {
+      return KeyEventResult.ignored;
+    }
     const applicationCommands = {
       ViewerCommand.openFile,
       ViewerCommand.openFolder,
@@ -4268,7 +4275,7 @@ class _ViewerPageState extends State<ViewerPage>
       if (event is KeyDownEvent) _executeCommand(command!);
       return KeyEventResult.handled;
     }
-    final focusContext = FocusManager.instance.primaryFocus?.context;
+    final focusContext = activeFocusContext;
     final gridHasFocus =
         _gridVisible &&
         focusContext?.findAncestorStateOfType<GridOverviewState>() != null;
@@ -4396,8 +4403,9 @@ class _ViewerPageState extends State<ViewerPage>
       binding: _binding,
       hasImage: _actionEntry != null,
       hasNavigation: _controller.entries.length > 1,
-      readOnly: _controller.isReadOnlyArchive,
       settingsOpen: _settingsOpening,
+      allowNewWindow:
+          _session.settings.instanceMode == InstanceMode.multiProcess,
       share: () => unawaited(_shareCurrent()),
       child: _buildViewerContents(context),
     );
