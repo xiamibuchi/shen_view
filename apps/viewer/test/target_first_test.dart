@@ -82,6 +82,40 @@ void main() {
   );
 
   test(
+    'deferred folder demand shares one scan and reuses its result',
+    () async {
+      final first = entry(paths.join(root.path, '1.png'));
+      final second = entry(paths.join(root.path, '2.png'));
+      Future<void> open(ImageEntry target) => viewer.openFolder(
+        root.path,
+        preferredFilePath: target.id,
+        initialEntry: target,
+        deferScan: true,
+      );
+
+      await open(first);
+      expect(viewer.currentEntry, same(first));
+      expect(viewer.isIndexing, isFalse);
+      expect(index.calls, isEmpty);
+      final scan = viewer.loadFolderNavigation();
+      expect(viewer.loadFolderNavigation(), same(scan));
+      final tree = viewer.listNavigationDirectory(root.path);
+      await scanStarted(index, 1);
+      index.calls.single.complete(result([first, second]));
+      await scan;
+      expect((await tree).images, hasLength(2));
+      expect(index.calls, hasLength(1));
+
+      final changed = entry(second.id, bytes: 20);
+      await open(changed);
+      await viewer.loadFolderNavigation();
+      expect(viewer.currentEntry, same(changed));
+      expect(viewer.entries, hasLength(2));
+      expect(index.calls, hasLength(1));
+    },
+  );
+
+  test(
     'changed file version is replaced rather than reusing stale pixels',
     () async {
       final target = entry(paths.join(root.path, '2.png'));

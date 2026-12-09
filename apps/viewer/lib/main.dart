@@ -29,9 +29,18 @@ import 'src/presentation/startup_presentation_marker.dart';
 export 'src/presentation/viewer_page.dart' show ViewerPage;
 export 'src/presentation/components/form_components.dart';
 
+class _StartupBinding extends WidgetsFlutterBinding {
+  bool preparingHiddenWindow = Platform.isMacOS;
+
+  // AppKit reports a hidden lifecycle until the window is ordered on screen.
+  // The viewer still needs frames to lay out its shell before the window opens.
+  @override
+  bool get framesEnabled => preparingHiddenWindow || super.framesEnabled;
+}
+
 Future<void> main(List<String> arguments) async {
   StartupTrace.mark('dart.main');
-  WidgetsFlutterBinding.ensureInitialized();
+  final binding = _StartupBinding();
   if (StartupTrace.compiled) StartupTrace.initialize();
   StartupTrace.mark('dart.binding_ready');
   final store = AppConfigStore();
@@ -85,6 +94,7 @@ Future<void> main(List<String> arguments) async {
         config: store,
         request: request,
         allowActivation: DesktopInstancePlatform.allowActivation,
+        reuseHiddenWindow: Platform.isWindows,
         forceNewWindow: arguments
             .takeWhile((argument) => argument != '--')
             .contains('--new-window'),
@@ -105,6 +115,7 @@ Future<void> main(List<String> arguments) async {
   } catch (error) {
     debugPrint('Instance startup failed: $error');
     final chinese = Platform.localeName.startsWith('zh');
+    await windowManager.waitUntilReadyToShow(options);
     runApp(
       MaterialApp(
         theme: AppTheme.dark(),
@@ -133,9 +144,9 @@ Future<void> main(List<String> arguments) async {
         ),
       ),
     );
-    await windowManager.waitUntilReadyToShow(options, () async {
-      await windowManager.show();
-    });
+    await binding.waitUntilFirstFrameRasterized;
+    await windowManager.show();
+    binding.preparingHiddenWindow = false;
     return;
   }
   StartupTrace.mark('dart.window_ready.begin');
@@ -161,15 +172,7 @@ Future<void> main(List<String> arguments) async {
 
   localeController.addListener(updateWindowTitle);
   updateWindowTitle();
-  final binding = WidgetsBinding.instance;
   binding.deferFirstFrame();
-  var released = false;
-  void windowConfigured() {
-    if (released) return;
-    released = true;
-    binding.allowFirstFrame();
-  }
-
   StartupTrace.mark('dart.run_app');
   runApp(
     ShenViewApp(
@@ -183,14 +186,15 @@ Future<void> main(List<String> arguments) async {
       localeController: localeController,
       initialThemeMode: initialSettings.themeMode,
       initialSettings: initialSettings,
-      onWindowConfigured: windowConfigured,
+      onStartupReady: binding.allowFirstFrame,
       configStore: store,
       themeDemo: themeDemo,
     ),
   );
-  if (themeDemo) windowConfigured();
+  if (themeDemo) binding.allowFirstFrame();
   await binding.waitUntilFirstFrameRasterized;
   await windowManager.show();
+  binding.preparingHiddenWindow = false;
   StartupTrace.mark('dart.window_shown');
   await windowManager.focus();
   await placement?.start();
@@ -207,7 +211,7 @@ class ShenViewApp extends StatefulWidget {
     this.localeController,
     this.initialThemeMode = ViewerThemeMode.dark,
     this.initialSettings,
-    this.onWindowConfigured,
+    this.onStartupReady,
     this.configStore,
     this.themeDemo = false,
   });
@@ -220,7 +224,7 @@ class ShenViewApp extends StatefulWidget {
   final AppLocaleController? localeController;
   final ViewerThemeMode initialThemeMode;
   final ViewerSettings? initialSettings;
-  final VoidCallback? onWindowConfigured;
+  final VoidCallback? onStartupReady;
   final AppConfigStore? configStore;
   final bool themeDemo;
 
@@ -278,7 +282,8 @@ class _ShenViewAppState extends State<ShenViewApp> {
           ? const ThemeDemoPage()
           : ViewerPage(
               initialSettings: widget.initialSettings,
-              onWindowConfigured: widget.onWindowConfigured,
+              onStartupReady: widget.onStartupReady,
+              keepProcessOnClose: Platform.isMacOS || Platform.isWindows,
               configStore: widget.configStore,
               initialPath: widget.initialPath,
               instanceCoordinator: widget.instanceCoordinator,

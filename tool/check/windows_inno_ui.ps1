@@ -2,6 +2,7 @@
 param([Parameter(Mandatory)][string]$Installer,[switch]$Execute,[string]$PreviewRoot = '',[switch]$VerifyCodecs,[int]$WorkAreaHeight = 0,[switch]$CompletionOnly)
 
 . (Join-Path $PSScriptRoot '../paths.ps1')
+. (Join-Path $PSScriptRoot 'windows_instance_helpers.ps1')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms
@@ -514,6 +515,12 @@ try {
       [void][InnoUi]::PostMessage([InnoUi]::DialogButton($prompt,2),0x00F5,[IntPtr]::Zero,[IntPtr]::Zero)
       Start-Sleep -Milliseconds 200
       if ($runningApp.HasExited) {throw '取消重装关闭确认后仍退出了应用。'}
+      $runningApp.Refresh()
+      $viewerWindow = $runningApp.MainWindowHandle
+      if ($viewerWindow -eq [IntPtr]::Zero) {throw '未找到待关窗的查看器。'}
+      [void][InnoUi]::PostMessage($viewerWindow,0x0010,[IntPtr]::Zero,[IntPtr]::Zero)
+      for ($i=0;$i -lt 100 -and [InnoUi]::IsWindowVisible($viewerWindow);$i++) {Start-Sleep -Milliseconds 50}
+      if ($runningApp.HasExited -or [InnoUi]::IsWindowVisible($viewerWindow)) {throw '关闭窗口后查看器未留在后台。'}
       [void][InnoUi]::PostMessage($reinstall,0x00F5,[IntPtr]::Zero,[IntPtr]::Zero)
       for ($i=0;$i -lt 100;$i++) {$prompt=[InnoUi]::ClosePrompt(); if ($prompt -ne [IntPtr]::Zero) {break}; Start-Sleep -Milliseconds 100}
       if ($prompt -eq [IntPtr]::Zero) {throw '第二次重装缺少关闭确认。'}
@@ -528,7 +535,7 @@ try {
       Start-Sleep -Milliseconds 500
     } finally {
       if ($null -ne $runningApp) {
-        if (-not $runningApp.HasExited) {[void]$runningApp.CloseMainWindow(); [void]$runningApp.WaitForExit(5000)}
+        if (-not $runningApp.HasExited) {[void][ShenViewSmokeLifecycle]::Quit($runningApp.Id); [void]$runningApp.WaitForExit(5000)}
         $runningApp.Dispose()
       }
     }

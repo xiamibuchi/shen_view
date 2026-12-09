@@ -134,7 +134,10 @@ void main() {
           _host(
             ViewerPage(
               key: ValueKey('empty-$themeName'),
-              initialSettings: const ViewerSettings(showDirectoryPanel: false),
+              initialSettings: const ViewerSettings(
+                openRecentOnNewWindow: false,
+                showDirectoryPanel: false,
+              ),
               configStore: AppConfigStore(
                 filePath: '${directory.path}/empty-$themeName-config.json',
               ),

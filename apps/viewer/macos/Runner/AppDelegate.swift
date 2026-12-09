@@ -23,6 +23,13 @@ class AppDelegate: FlutterAppDelegate {
     }
   }
 
+  override func applicationDidFinishLaunching(_ notification: Notification) {
+    // Flutter normally starts the engine when the view appears. The first
+    // frame must be prepared while the window is still hidden.
+    let controller = mainFlutterWindow?.contentViewController as? FlutterViewController
+    controller?.engine.run(withEntrypoint: nil)
+  }
+
   func registerInstanceChannel(on controller: FlutterViewController) {
     externalOpen = ExternalOpenBridge(controller: controller)
     fileOperations = FileOperationsBridge(controller: controller)
@@ -75,11 +82,11 @@ class AppDelegate: FlutterAppDelegate {
 
   override func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
     if dartReady { instanceChannel?.invokeMethod("openFiles", arguments: [String]()) }
-    return true
+    return false
   }
 
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-    return true
+    return false
   }
 
   override func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {

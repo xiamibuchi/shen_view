@@ -717,7 +717,9 @@ class ImageResourceService {
       if (size != null) _thumbnailLru[key] = size;
     }
     if (request?.cancelled ?? false) {
-      PaintingBinding.instance.imageCache.evict(key, includeLive: false);
+      // A live stream for a cancelled prefetch would hand its pending error to
+      // the new viewer, even after eviction from the pending cache.
+      PaintingBinding.instance.imageCache.evict(key);
     }
     if (request != null) {
       final current = _requestPriorities[request] ?? DecodePriority.preload;

@@ -3837,6 +3837,7 @@ Future<void> _waitForSelectedImage(
 }) async {
   // Bitmap decoding can finish before metadata sizes the viewport. A pixel
   // baseline must include that layout update, not just the first painted frame.
+  await _waitFor(tester, () => _bar(tester) != null);
   final controller = _bar(tester)!.controller;
   await _waitFor(
     tester,

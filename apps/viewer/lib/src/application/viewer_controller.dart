@@ -84,6 +84,25 @@ class ViewerController extends ChangeNotifier {
   bool isIndexing = false;
   ImageEntry? _provisionalEntry;
   bool get navigationPending => _provisionalEntry != null;
+  Future<void> Function()? _deferredFolderScan;
+  Future<void>? _folderScanInFlight;
+  bool get canLoadFolderNavigation => _deferredFolderScan != null;
+
+  Future<void> loadFolderNavigation() {
+    final running = _folderScanInFlight;
+    if (running != null) return running;
+    final scan = _deferredFolderScan;
+    if (scan == null) return Future<void>.value();
+    late final Future<void> operation;
+    operation = Future<void>.microtask(scan).whenComplete(() {
+      if (identical(operation, _folderScanInFlight)) {
+        if (!navigationPending) _deferredFolderScan = null;
+        _folderScanInFlight = null;
+      }
+    });
+    return _folderScanInFlight = operation;
+  }
+
   String? errorMessage;
   bool indexTruncated = false;
   ScanTruncationReason? truncationReason;
@@ -122,6 +141,7 @@ class ViewerController extends ChangeNotifier {
   String? _cachedPath;
   FolderBrowseMode? _cachedMode;
   bool? _cachedUnknown;
+  DateTime? _cachedFolderModified;
 
   final FolderChangeWatcher _folderWatcher;
   static const _ignoredFolderChangeExtensions = <String>{
@@ -267,6 +287,14 @@ class ViewerController extends ChangeNotifier {
     if (root == null ||
         (!paths.equals(root, path) && !paths.isWithin(root, path))) {
       throw ArgumentError('Directory is outside the reading root');
+    }
+    if (canLoadFolderNavigation && paths.equals(root, path)) {
+      await loadFolderNavigation();
+      request?.throwIfCancelled();
+      if (_folderRootPath != root) throw DecodeCancelled();
+      if (navigationPending) {
+        throw FileSystemException(errorMessage ?? '', path);
+      }
     }
     final cached = _folderNavigationIndices[paths.normalize(path)];
     if (cached != null) {
@@ -593,6 +621,7 @@ class ViewerController extends ChangeNotifier {
       }
       return;
     }
+    if (canLoadFolderNavigation && !modeChanged && !unknownChanged) return;
     if (modeChanged || unknownChanged) {
       if (unknownChanged) _folderNavigationIndices.clear();
       final target = this.browseMode.isFlat
@@ -662,6 +691,7 @@ class ViewerController extends ChangeNotifier {
     String path, {
     String? preferredFilePath,
     ImageEntry? initialEntry,
+    bool deferScan = false,
     bool keepArchiveContext = false,
     bool persistRecent = true,
     bool recordRecentOpen = true,
@@ -687,19 +717,8 @@ class ViewerController extends ChangeNotifier {
         ? archiveContext
         : null;
     final leavingArchive = archiveContext != null && targetArchive == null;
-    final generation = ++_openGeneration;
-    _indexRequest?.cancel();
-    _archiveRequest?.cancel();
-    _archiveStates.updateAll(
-      (_, state) => state.isOpening ? const ArchiveOpenState() : state,
-    );
-    final request = DecodeRequest();
-    _indexRequest = request;
-    _provisionalEntry = null;
-    isIndexing = true;
-    errorMessage = null;
-    scanProgress = null;
-    if (initialEntry != null &&
+    final canPublishTarget =
+        initialEntry != null &&
         archiveContext == null &&
         !browseMode.isRecursive &&
         initialEntry.format != ImageFormat.unknown &&
@@ -709,7 +728,32 @@ class ViewerController extends ChangeNotifier {
             (scanUnknownExtensions &&
                 !FormatDetector.isKnownPath(initialEntry.id))) &&
         paths.equals(paths.dirname(initialEntry.id), path) &&
-        paths.equals(initialEntry.id, preferredFilePath ?? '')) {
+        paths.equals(initialEntry.id, preferredFilePath ?? '');
+    if (deferScan &&
+        canPublishTarget &&
+        canLoadFolderNavigation &&
+        paths.equals(path, folderPath ?? '')) {
+      _provisionalEntry = initialEntry;
+      entries = List.unmodifiable([initialEntry]);
+      if (persistRecent) _persistSession('recentFile', initialEntry.id);
+      notifyListeners();
+      return;
+    }
+    final generation = ++_openGeneration;
+    _indexRequest?.cancel();
+    _archiveRequest?.cancel();
+    _archiveStates.updateAll(
+      (_, state) => state.isOpening ? const ArchiveOpenState() : state,
+    );
+    final request = DecodeRequest();
+    _indexRequest = request;
+    _provisionalEntry = null;
+    _deferredFolderScan = null;
+    _folderScanInFlight = null;
+    isIndexing = !deferScan;
+    errorMessage = null;
+    scanProgress = null;
+    if (canPublishTarget) {
       _provisionalEntry = initialEntry;
       folderPath = path;
       _folderRootPath = paths.normalize(path);
@@ -723,149 +767,200 @@ class ViewerController extends ChangeNotifier {
       indexTruncated = false;
       truncationReason = null;
       skippedFolders = const [];
-      notifyListeners();
     }
-    try {
-      // Subscribe before enumerating so changes during the initial scan are
-      // retained and reconciled after the foreground operation commits.
-      if (targetArchive == null) {
-        StartupTrace.mark('viewer.watch.begin');
-        _syncFolderWatch(
-          targetPath: browseMode.isRecursive && !establishRoot
-              ? _folderRootPath ?? path
-              : path,
-        );
-        StartupTrace.mark('viewer.watch.end');
-      }
-      notifyListeners();
-      final mode = targetArchive != null ? _archiveIndexMode : browseMode;
-      final unknownEnabled = targetArchive != null || scanUnknownExtensions;
-      // Always index in file-system order and keep that result as the cache
-      // base. Sorting is an in-memory operation, so switching back to folder
-      // order does not need another scan.
-      StartupTrace.mark('viewer.index.begin');
-      final rawIndexed = await _indexService.indexResult(
-        path,
-        sortOrder: SortOrder.fileSystem,
-        browseMode: mode,
-        scanUnknownExtensions: unknownEnabled,
-        resolveFolderOrder: false,
-        request: request,
-        onProgress: (progress) {
-          if (_disposed || generation != _openGeneration) return;
-          scanProgress = progress;
-          notifyListeners();
-        },
-      );
+    Future<void> scan() async {
       if (_disposed || generation != _openGeneration) return;
-      StartupTrace.mark(
-        'viewer.index.end',
-        data: {'images': rawIndexed.images.length},
-      );
-      var selection = preferredFilePath;
-      await readingStates.load();
-      if (selection == null && targetArchive == null) {
-        final remembered =
-            readingStates[ReadingStateStore.folderKey(path)]?.entryPath;
-        if (remembered != null) selection = paths.join(path, remembered);
-      }
-      if (selection == null && persistRecent && targetArchive == null) {
-        final config = await _configStore.readOrEmpty();
-        final session = _asMap(config['session']);
-        final remembered = session['recentFile'];
-        selection = remembered is String ? remembered : null;
-      }
-      if (_disposed || generation != _openGeneration) return;
-      var indexed = _indexService.sortResult(
-        rawIndexed,
-        sortOrder,
-        mode,
-        fileNameSortMode: fileNameSortMode,
-      );
-      final provisional = _provisionalEntry;
-      if (provisional != null) {
-        indexed = indexed.copyWith(
-          images: [
-            for (final entry in indexed.images)
-              if (paths.equals(entry.id, provisional.id) &&
-                  entry.modifiedAt == provisional.modifiedAt &&
-                  entry.byteLength == provisional.byteLength &&
-                  entry.format == provisional.format)
-                provisional
-              else
-                entry,
-          ],
-        );
-        _provisionalEntry = null;
-      }
-      _cachedBaseResult = rawIndexed;
-      _cachedPath = path;
-      _cachedMode = mode;
-      _cachedUnknown = unknownEnabled;
-      if (leavingArchive) {
-        await _writeArchiveReadingState().catchError((_) {});
+      isIndexing = true;
+      errorMessage = null;
+      try {
+        final folderModified = deferScan
+            ? (await Directory(path).stat()).modified
+            : null;
         if (_disposed || generation != _openGeneration) return;
-        final previous = archiveContext;
-        archiveContext = null;
-        if (previous != null) unawaited(_closeArchiveChain(previous));
-      }
-      if (targetArchive == null && (establishRoot || _folderRootPath == null)) {
-        _folderRootPath = paths.normalize(path);
-        _folderNavigationIndices.clear();
-      }
-      _applyIndexResult(
-        indexed,
-        path: path,
-        selectedPath: selection,
-        persistRecent: persistRecent,
-      );
-      if (persistRecent) {
-        _persistSession('recentFolder', targetArchive?.originFolder ?? path);
-        if (targetArchive == null) _persistSession('recentReadingPath', path);
-        if (recentOpenEnabled && recordRecentOpen && targetArchive == null) {
-          unawaited(_recordRecent(path, RecentOpenKind.folder));
-        }
-      }
-      if (targetArchive == null &&
-          establishRoot &&
-          browseMode == FolderBrowseMode.recursiveFolders &&
-          entries.isEmpty &&
-          indexed.images.isNotEmpty) {
-        final first = indexed.images.first;
-        await openFolder(
-          paths.dirname(first.id),
-          preferredFilePath: first.id,
-          persistRecent: false,
-          establishRoot: false,
-        );
-        return;
-      }
-      if (targetArchive == null && browseMode.isRecursive) {
-        await _refreshFolderNavigation(currentDirectoryPath ?? path);
-      }
-      notifyListeners();
-      if (targetArchive == null && sortOrder == SortOrder.fileSystem) {
-        unawaited(_applyFolderOrderAfterScan(generation, path, mode));
-      }
-    } on DecodeCancelled {
-      return;
-    } catch (error) {
-      if (_disposed || generation != _openGeneration) return;
-      errorMessage = error.toString();
-    } finally {
-      if (!_disposed && generation == _openGeneration) {
-        isIndexing = false;
-        if (!navigationPending && errorMessage == null) {
-          StartupTrace.mark('viewer.navigation_ready');
-        }
-        scanProgress = null;
-        _syncFolderWatch();
-        if (_watchPending.isNotEmpty || _watchOverflowed) {
-          _scheduleFolderRefreshRetry();
+        // Subscribe before enumerating so changes during the initial scan are
+        // retained and reconciled after the foreground operation commits.
+        if (targetArchive == null) {
+          StartupTrace.mark('viewer.watch.begin');
+          _syncFolderWatch(
+            targetPath: browseMode.isRecursive && !establishRoot
+                ? _folderRootPath ?? path
+                : path,
+          );
+          StartupTrace.mark('viewer.watch.end');
         }
         notifyListeners();
+        final mode = targetArchive != null ? _archiveIndexMode : browseMode;
+        final unknownEnabled = targetArchive != null || scanUnknownExtensions;
+        // Always index in file-system order and keep that result as the cache
+        // base. Sorting is an in-memory operation, so switching back to folder
+        // order does not need another scan.
+        StartupTrace.mark('viewer.index.begin');
+        final cached =
+            folderModified != null &&
+                _cachedPath == path &&
+                _cachedMode == mode &&
+                _cachedUnknown == unknownEnabled &&
+                _cachedFolderModified == folderModified
+            ? _cachedBaseResult
+            : null;
+        var rawIndexed =
+            cached ??
+            await _indexService.indexResult(
+              path,
+              sortOrder: SortOrder.fileSystem,
+              browseMode: mode,
+              scanUnknownExtensions: unknownEnabled,
+              resolveFolderOrder: false,
+              request: request,
+              onProgress: (progress) {
+                if (_disposed || generation != _openGeneration) return;
+                scanProgress = progress;
+                notifyListeners();
+              },
+            );
+        if (_disposed || generation != _openGeneration) return;
+        StartupTrace.mark(
+          'viewer.index.end',
+          data: {'images': rawIndexed.images.length},
+        );
+        var selection = _provisionalEntry?.id ?? preferredFilePath;
+        await readingStates.load();
+        if (selection == null && targetArchive == null) {
+          final remembered =
+              readingStates[ReadingStateStore.folderKey(path)]?.entryPath;
+          if (remembered != null) selection = paths.join(path, remembered);
+        }
+        if (selection == null && persistRecent && targetArchive == null) {
+          final config = await _configStore.readOrEmpty();
+          final session = _asMap(config['session']);
+          final remembered = session['recentFile'];
+          selection = remembered is String ? remembered : null;
+        }
+        if (_disposed || generation != _openGeneration) return;
+        var indexed = _indexService.sortResult(
+          rawIndexed,
+          sortOrder,
+          mode,
+          fileNameSortMode: fileNameSortMode,
+        );
+        final provisional = _provisionalEntry;
+        if (provisional != null) selection = provisional.id;
+        if (provisional != null && cached != null) {
+          rawIndexed = rawIndexed.copyWith(
+            images: [
+              for (final entry in rawIndexed.images)
+                paths.equals(entry.id, provisional.id) ? provisional : entry,
+            ],
+          );
+          indexed = _indexService.sortResult(
+            rawIndexed,
+            sortOrder,
+            mode,
+            fileNameSortMode: fileNameSortMode,
+          );
+        }
+        if (provisional != null) {
+          indexed = indexed.copyWith(
+            images: [
+              for (final entry in indexed.images)
+                if (paths.equals(entry.id, provisional.id) &&
+                    entry.modifiedAt == provisional.modifiedAt &&
+                    entry.byteLength == provisional.byteLength &&
+                    entry.format == provisional.format)
+                  provisional
+                else
+                  entry,
+            ],
+          );
+          _provisionalEntry = null;
+        }
+        _cachedBaseResult = rawIndexed;
+        _cachedPath = path;
+        _cachedMode = mode;
+        _cachedUnknown = unknownEnabled;
+        _cachedFolderModified = folderModified;
+        if (leavingArchive) {
+          await _writeArchiveReadingState().catchError((_) {});
+          if (_disposed || generation != _openGeneration) return;
+          final previous = archiveContext;
+          archiveContext = null;
+          if (previous != null) unawaited(_closeArchiveChain(previous));
+        }
+        if (targetArchive == null &&
+            (establishRoot || _folderRootPath == null)) {
+          _folderRootPath = paths.normalize(path);
+          _folderNavigationIndices.clear();
+        }
+        _applyIndexResult(
+          indexed,
+          path: path,
+          selectedPath: selection,
+          persistRecent: persistRecent,
+        );
+        if (persistRecent && !(deferScan && provisional != null)) {
+          _persistSession('recentFolder', targetArchive?.originFolder ?? path);
+          if (targetArchive == null) _persistSession('recentReadingPath', path);
+          if (recentOpenEnabled && recordRecentOpen && targetArchive == null) {
+            unawaited(_recordRecent(path, RecentOpenKind.folder));
+          }
+        }
+        if (targetArchive == null &&
+            establishRoot &&
+            browseMode == FolderBrowseMode.recursiveFolders &&
+            entries.isEmpty &&
+            indexed.images.isNotEmpty) {
+          final first = indexed.images.first;
+          await openFolder(
+            paths.dirname(first.id),
+            preferredFilePath: first.id,
+            persistRecent: false,
+            establishRoot: false,
+          );
+          return;
+        }
+        if (targetArchive == null && browseMode.isRecursive) {
+          await _refreshFolderNavigation(currentDirectoryPath ?? path);
+        }
+        notifyListeners();
+        if (targetArchive == null && sortOrder == SortOrder.fileSystem) {
+          unawaited(_applyFolderOrderAfterScan(generation, path, mode));
+        }
+      } on DecodeCancelled {
+        return;
+      } catch (error) {
+        if (_disposed || generation != _openGeneration) return;
+        errorMessage = error.toString();
+      } finally {
+        if (!_disposed && generation == _openGeneration) {
+          isIndexing = false;
+          if (!navigationPending && errorMessage == null) {
+            StartupTrace.mark('viewer.navigation_ready');
+          }
+          scanProgress = null;
+          _syncFolderWatch();
+          if (_watchPending.isNotEmpty || _watchOverflowed) {
+            _scheduleFolderRefreshRetry();
+          }
+          notifyListeners();
+        }
       }
     }
+
+    if (deferScan && navigationPending) {
+      _deferredFolderScan = scan;
+      if (persistRecent) {
+        _persistSessionFields({
+          'recentFolder': path,
+          'recentReadingPath': path,
+          'recentFile': currentEntry!.id,
+        });
+      }
+      _syncFolderWatch();
+      notifyListeners();
+      return;
+    }
+    if (navigationPending) notifyListeners();
+    await scan();
   }
 
   /// Navigates to a folder entry while keeping the archive context when the
@@ -1050,6 +1145,8 @@ class ViewerController extends ChangeNotifier {
     }
     final key = stateKey ?? file.path;
     _provisionalEntry = null;
+    _deferredFolderScan = null;
+    _folderScanInFlight = null;
     final generation = ++_openGeneration;
     _indexRequest?.cancel();
     _archiveRequest?.cancel();
@@ -1759,7 +1856,9 @@ class ViewerController extends ChangeNotifier {
   }
 
   String? get _watchTargetPath {
-    if (archiveContext != null) return null;
+    if (archiveContext != null || (canLoadFolderNavigation && !isIndexing)) {
+      return null;
+    }
     final root = _folderRootPath;
     if (root == null) return null;
     return browseMode.isRecursive ? root : folderPath ?? root;
@@ -2083,21 +2182,25 @@ class ViewerController extends ChangeNotifier {
     });
   }
 
-  void _persistSession(String key, String value) {
+  void _persistSession(String key, String value) =>
+      _persistSessionFields({key: value});
+
+  void _persistSessionFields(Map<String, String> values) {
+    final isRecent = values.keys.every((key) => key.startsWith('recent'));
     _persistence = _persistence
         .then((_) async {
           if (_disposed) return;
-          if (!recentOpenEnabled && key.startsWith('recent')) return;
+          if (!recentOpenEnabled && isRecent) return;
           await _configStore.update((config) {
             final settings = config['settings'];
-            if (key.startsWith('recent') &&
+            if (isRecent &&
                 settings is Map &&
                 settings['recentOpenEnabled'] == false) {
               return config;
             }
             config['schemaVersion'] ??= ViewerSettings.configSchemaVersion;
             final session = _asMap(config['session']);
-            session[key] = value;
+            session.addAll(values);
             config['session'] = session;
             return config;
           });
