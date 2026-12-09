@@ -59,6 +59,19 @@ def select_suites(suites, group, system):
     return selected
 
 
+def select_files(suites, files, viewer):
+    selected = []
+    for name in files:
+        path = Path(name)
+        absolute = (path if path.is_absolute() else viewer / path).resolve()
+        if absolute not in suites:
+            raise ValueError(f'Unknown test file: {name}')
+        selected.append(absolute)
+    if not selected:
+        raise ValueError('No test files selected')
+    return selected
+
+
 def summarize(report, suites, group, require_native):
     suite_paths, tests, outcomes, messages = {}, {}, {}, {}
     completed = False
@@ -125,20 +138,26 @@ def annotation(message, file=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--group', choices=('all', 'common', 'platform'), default='all')
+    parser.add_argument('--files', nargs='+', metavar='PATH')
     parser.add_argument('--flutter', default='flutter')
     parser.add_argument('--report', type=Path)
     parser.add_argument('--inventory', action='store_true')
     parser.add_argument('--require-native', action='store_true')
     args = parser.parse_args()
     suites = inventory(VIEWER / 'test')
-    selected = select_suites(suites, args.group, sys.platform)
-    print(json.dumps({'group': args.group, 'suites': [str(p.relative_to(VIEWER)) for p in selected]}, indent=2), flush=True)
+    group = 'files' if args.files else args.group
+    selected = (
+        select_files(suites, args.files, VIEWER)
+        if args.files
+        else select_suites(suites, group, sys.platform)
+    )
+    print(json.dumps({'group': group, 'suites': [str(p.relative_to(VIEWER)) for p in selected]}, indent=2), flush=True)
     if args.inventory:
         return 0
     flutter = shutil.which(args.flutter)
     if flutter is None:
         raise ValueError(f'Flutter not found: {args.flutter}')
-    report = (args.report or ROOT / f'artifacts/ci/flutter-{args.group}.jsonl').resolve()
+    report = (args.report or ROOT / f'artifacts/ci/flutter-{group}.jsonl').resolve()
     report.parent.mkdir(parents=True, exist_ok=True)
     report.unlink(missing_ok=True)
     report.with_suffix('.summary.json').unlink(missing_ok=True)
@@ -148,7 +167,7 @@ def main():
     result = subprocess.run(command, cwd=VIEWER, check=False)
     if not report.is_file():
         raise ValueError(f'Flutter produced no test report: {report}')
-    summary = summarize(report, {p: suites[p] for p in selected}, args.group, args.require_native)
+    summary = summarize(report, {p: suites[p] for p in selected}, group, args.require_native)
     report.with_suffix('.summary.json').write_text(json.dumps(summary, indent=2) + '\n', encoding='utf-8')
     print(json.dumps(summary, indent=2))
     if os.environ.get('GITHUB_ACTIONS') == 'true':

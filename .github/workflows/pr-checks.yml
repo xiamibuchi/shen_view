@@ -31,6 +31,7 @@ jobs:
       - run: node .github/scripts/pr-policy.cjs
       - run: python3 -m unittest discover -s tool/check -p macos_native_cache_test.py
       - run: python3 -m unittest discover -s tool/check -p flutter_tests_test.py
+      - run: python3 -m unittest discover -s tool/check -p affected_ci_test.py
       - run: python3 tool/check/flutter_tests.py --group all --inventory
       - name: Test commit validator and hooks
         shell: bash
@@ -116,7 +117,7 @@ jobs:
       base-sha: ${{ github.event.pull_request.base.sha }}
       artifact-name: windows-pr-${{ github.event.pull_request.number }}-${{ github.run_id }}
       static-checked: true
-      test-group: platform
+      validation-mode: affected
       commit-compat: ${{ needs.plan.outputs.commit_compat_required == 'true' }}
   macos:
     needs: [plan, quick]
@@ -128,9 +129,10 @@ jobs:
     uses: ./.github/workflows/macos-build.yml
     with:
       ref: ${{ github.ref }}
+      base-sha: ${{ github.event.pull_request.base.sha }}
       artifact-name: macos-pr-${{ github.event.pull_request.number }}-${{ github.run_id }}
       static-checked: true
-      test-group: platform
+      validation-mode: affected
       commit-compat: ${{ needs.plan.outputs.commit_compat_required == 'true' }}
   gate:
     name: PR checks

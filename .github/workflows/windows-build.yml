@@ -18,6 +18,9 @@ on:
       test-group:
         type: string
         default: all
+      validation-mode:
+        type: string
+        default: full
       commit-compat:
         type: boolean
         default: true
@@ -65,6 +68,14 @@ jobs:
           fetch-depth: 0
           lfs: true
           persist-credentials: false
+      - name: Select affected validation
+        if: inputs.validation-mode == 'affected'
+        env:
+          CI_BASE_SHA: ${{ inputs.base-sha }}
+        run: |
+          New-Item -ItemType Directory -Force artifacts/ci | Out-Null
+          python tool/check/affected_ci.py --base $env:CI_BASE_SHA --head HEAD --platform windows --output artifacts/ci/affected-plan.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Test commit validator and hooks on Windows
         if: inputs.commit-compat
         shell: bash
@@ -238,15 +249,23 @@ jobs:
           key: ${{ steps.downloads-cache.outputs.cache-primary-key }}
           path: |
             build/windows-codecs/downloads
-      - name: Flutter tests and native smoke
+      - name: Flutter tests and affected native checks
         env:
           TEST_GROUP: ${{ inputs.test-group }}
         run: |
-          & ./tool/ci/windows.ps1 -Phase Test -TestGroup $env:TEST_GROUP -StaticChecked:('${{ inputs.static-checked }}' -eq 'true') *>&1 | Tee-Object -FilePath (Join-Path $env:GITHUB_WORKSPACE 'artifacts/ci/tests.log')
+          if ('${{ inputs.validation-mode }}' -eq 'affected') {
+            & ./tool/ci/windows.ps1 -Phase Test -AffectedPlan (Join-Path $env:GITHUB_WORKSPACE 'artifacts/ci/affected-plan.json') -StaticChecked:('${{ inputs.static-checked }}' -eq 'true') *>&1 | Tee-Object -FilePath (Join-Path $env:GITHUB_WORKSPACE 'artifacts/ci/tests.log')
+          } else {
+            & ./tool/ci/windows.ps1 -Phase Test -TestGroup $env:TEST_GROUP -StaticChecked:('${{ inputs.static-checked }}' -eq 'true') *>&1 | Tee-Object -FilePath (Join-Path $env:GITHUB_WORKSPACE 'artifacts/ci/tests.log')
+          }
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Package and verify portable
         run: |
-          & ./tool/ci/windows.ps1 -Phase Package *>&1 | Tee-Object -FilePath (Join-Path $env:GITHUB_WORKSPACE 'artifacts/ci/package.log')
+          if ('${{ inputs.validation-mode }}' -eq 'affected') {
+            & ./tool/ci/windows.ps1 -Phase Package -AffectedPlan (Join-Path $env:GITHUB_WORKSPACE 'artifacts/ci/affected-plan.json') *>&1 | Tee-Object -FilePath (Join-Path $env:GITHUB_WORKSPACE 'artifacts/ci/package.log')
+          } else {
+            & ./tool/ci/windows.ps1 -Phase Package *>&1 | Tee-Object -FilePath (Join-Path $env:GITHUB_WORKSPACE 'artifacts/ci/package.log')
+          }
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Upload portable and build records
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

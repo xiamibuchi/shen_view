@@ -16,9 +16,11 @@ test('documentation, native platforms and shared inputs select independent check
   const cases = [
     [['README.md', 'docs/guide/open.md'], plan(false, false, false)],
     [['apps/viewer/macos/Runner/AppDelegate.swift'], plan(false, false, true)],
+    [['apps/viewer/integration_test/macos_menu_acceptance_test.dart'], plan(false, false, true)],
     [['tool/build/build_ffmpeg_macos.sh'], plan(false, false, true)],
     [['native/svg_codec/macos.entitlements'], plan(false, false, true)],
     [['apps/viewer/windows/runner/main.cpp'], plan(false, true, false)],
+    [['apps/viewer/integration_test/windows_instance_test.dart'], plan(false, true, false)],
     [['tool/check/windows_config_smoke.ps1'], plan(false, true, false)],
     [['apps/viewer/macos/Runner/Info.plist', 'apps/viewer/windows/CMakeLists.txt'], plan(false, true, true)],
     [['docs/guide/open.md', 'apps/viewer/macos/Runner/Info.plist'], plan(false, false, true)],
