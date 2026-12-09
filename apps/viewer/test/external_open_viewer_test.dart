@@ -128,6 +128,8 @@ void main() {
                 ? (Directory('${directory.path}/empty')..createSync()).path
                 : image.path,
             initialSettings: const ViewerSettings(
+              openRecentOnNewWindow: false,
+              showThumbnails: true,
               showDirectoryPanel: false,
               watchFolderChanges: false,
             ),

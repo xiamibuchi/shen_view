@@ -48,6 +48,8 @@ void main() {
           home: ViewerPage(
             initialPath: first.path,
             initialSettings: const ViewerSettings(
+              openRecentOnNewWindow: false,
+              showThumbnails: true,
               watchFolderChanges: false,
               // Canvas shortcuts are tested without the directory popup owning navigation.
               showDirectoryPanel: false,

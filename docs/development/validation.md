@@ -76,6 +76,7 @@ CI 对真实解码强制执行，缺少 ImageMagick、RAW/AVIF/HEIF helper、FFm
 | 界面与 IME | test/style_review_test.dart、test/settings_page_test.dart、integration_test/settings_ime_test.dart |
 | macOS 系统集成 | test/macos_integration_test.dart、test/system_share_service_test.dart、integration_test/macos_system_integration_test.dart、integration_test/macos_vulkan_runtime_test.dart |
 | macOS 看图功能验收 | integration_test/macos_viewer_acceptance_test.dart：真实应用的主题/窗口尺寸、目录/CBZ 翻页与缩放、WKWebView 复杂 SVG、相机 RAW；[本机验收记录](macos-functional-acceptance-20261205.md) |
+| 设置生效 | test/borderless_viewer_test.dart、test/animation_viewer_test.dart；integration_test/macos_settings_acceptance_test.dart 手动验证原生置顶、语言/主题、排序、文件监听和配置重载；[设置核对记录](settings-audit-20261209.md) |
 
 macOS 文档类型声明与支持格式保持一致，修改格式清单后在 `apps/viewer/` 执行
 `dart run tool/macos_document_types.dart`，提交更新后的 Info.plist。测试会检查生成内容。

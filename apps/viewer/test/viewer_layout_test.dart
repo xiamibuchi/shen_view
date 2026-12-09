@@ -75,6 +75,8 @@ void main() {
               ),
               initialPath: '${directory.path}/sample.png',
               initialSettings: ViewerSettings(
+                openRecentOnNewWindow: false,
+                showThumbnails: true,
                 showDirectoryPanel: false,
                 toolbarMode: mode,
               ),

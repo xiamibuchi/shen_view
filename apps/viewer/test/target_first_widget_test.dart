@@ -76,6 +76,8 @@ void main() {
             indexService: index,
             configStore: config,
             initialSettings: const ViewerSettings(
+              openRecentOnNewWindow: false,
+              showThumbnails: true,
               showDirectoryPanel: false,
               watchFolderChanges: false,
               recentOpenEnabled: false,

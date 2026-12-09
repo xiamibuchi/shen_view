@@ -69,6 +69,8 @@ void main() {
       addTearDown(() => _deleteFixture(root));
       final source = _scrollFixture(root, false);
       final settings = const ViewerSettings(
+        openRecentOnNewWindow: false,
+        showThumbnails: true,
         showDirectoryPanel: false,
         interaction: ViewerInteractionSettings(
           holdNavigation: true,
@@ -195,6 +197,8 @@ void main() {
       _host(
         source,
         settings: const ViewerSettings(
+          openRecentOnNewWindow: false,
+          showThumbnails: true,
           showDirectoryPanel: false,
           doublePageFirstAlone: false,
           doublePageWideAlone: false,
@@ -389,6 +393,9 @@ void main() {
             source,
             themeOverride: dark ? AppTheme.dark() : AppTheme.light(),
             settings: const ViewerSettings(
+              openRecentOnNewWindow: false,
+              showDirectoryPanel: true,
+              showThumbnails: true,
               pinDirectoryPanel: true,
               directoryPanelWidth: 260,
             ),
@@ -656,6 +663,8 @@ void main() {
         _host(
           source,
           settings: const ViewerSettings(
+            openRecentOnNewWindow: false,
+            showThumbnails: true,
             showDirectoryPanel: false,
             doublePageFirstAlone: false,
             interaction: ViewerInteractionSettings(
@@ -728,6 +737,8 @@ void main() {
           _host(
             source,
             settings: ViewerSettings(
+              openRecentOnNewWindow: false,
+              showThumbnails: true,
               showDirectoryPanel: false,
               interaction: ViewerInteractionSettings(
                 keepZoom: true,
@@ -899,6 +910,8 @@ void main() {
           _host(
             source,
             settings: ViewerSettings(
+              openRecentOnNewWindow: false,
+              showThumbnails: true,
               showDirectoryPanel: pinned,
               pinDirectoryPanel: pinned,
               directoryPanelWidth: 420,
@@ -1026,19 +1039,24 @@ void main() {
         addTearDown(() => _deleteFixture(directory));
         final source = _navigationArchive(directory);
         final theme = dark ? AppTheme.dark() : AppTheme.light();
+        final initialSettings = ViewerSettings(
+          openRecentOnNewWindow: false,
+          showDirectoryPanel: true,
+          showThumbnails: true,
+          pinDirectoryPanel: true,
+          toolbarMode: dark ? ToolbarMode.normal : ToolbarMode.floating,
+        );
+        await tester.runAsync(
+          () => initialSettings.save(
+            store: AppConfigStore(filePath: '${directory.path}/config.json'),
+          ),
+        );
         const panel = ValueKey('directory.sizedPanel');
         const resize = ValueKey('directory.resize');
         double width() => tester.getSize(find.byKey(panel)).width;
         await _pumpArchiveHost(
           tester,
-          _host(
-            source,
-            settings: ViewerSettings(
-              pinDirectoryPanel: true,
-              toolbarMode: dark ? ToolbarMode.normal : ToolbarMode.floating,
-            ),
-            themeOverride: theme,
-          ),
+          _host(source, settings: initialSettings, themeOverride: theme),
         );
         await _waitForSelectedImage(tester);
         final selected = _bar(tester)!.controller.currentEntry!.id;
@@ -1196,6 +1214,8 @@ void main() {
           _host(
             source,
             settings: ViewerSettings(
+              openRecentOnNewWindow: false,
+              showThumbnails: true,
               showDirectoryPanel: false,
               readingDirection: archiveView
                   ? ReadingDirection.leftToRight
@@ -1326,6 +1346,8 @@ void main() {
       _host(
         File('${pages.path}/001.png'),
         settings: const ViewerSettings(
+          openRecentOnNewWindow: false,
+          showThumbnails: true,
           showDirectoryPanel: false,
           doublePageWideAlone: false,
           doublePageSplitWide: true,
@@ -1394,6 +1416,9 @@ void main() {
           _host(
             File(library.path),
             settings: ViewerSettings(
+              openRecentOnNewWindow: false,
+              showDirectoryPanel: true,
+              showThumbnails: true,
               browseMode: width >= 1000
                   ? FolderBrowseMode.recursiveFolders
                   : FolderBrowseMode.currentFolder,
@@ -1634,6 +1659,8 @@ void main() {
           _host(
             source,
             settings: ViewerSettings(
+              openRecentOnNewWindow: false,
+              showThumbnails: true,
               showDirectoryPanel: false,
               browseMode: FolderBrowseMode.recursiveFolders,
               sortOrder: SortOrder.nameAscending,
@@ -1818,10 +1845,13 @@ void main() {
       fail('Directory visibility and pin preference did not save');
     }
 
-    await _pumpArchiveHost(
-      tester,
-      _host(source, settings: const ViewerSettings()),
+    const initialSettings = ViewerSettings(
+      openRecentOnNewWindow: false,
+      showThumbnails: true,
+      showDirectoryPanel: true,
     );
+    await tester.runAsync(() => initialSettings.save(store: store));
+    await _pumpArchiveHost(tester, _host(source, settings: initialSettings));
     await _waitForSelectedImage(tester);
     expect(find.byKey(const ValueKey('directory.panel')), findsOneWidget);
     expect(find.byKey(const ValueKey('directory.docked')), findsNothing);
@@ -1885,7 +1915,12 @@ void main() {
       final chapters = _navigationArchive(directory);
       final store = AppConfigStore(filePath: '${directory.path}/config.json');
       await tester.runAsync(
-        () => const ViewerSettings(pinDirectoryPanel: true).save(store: store),
+        () => const ViewerSettings(
+          openRecentOnNewWindow: false,
+          showDirectoryPanel: true,
+          showThumbnails: true,
+          pinDirectoryPanel: true,
+        ).save(store: store),
       );
       await _pumpArchiveHost(tester, _host(flat, settings: null));
       await _waitForSelectedImage(tester);
@@ -1990,6 +2025,8 @@ void main() {
           _host(
             File(folder.path),
             settings: ViewerSettings(
+              openRecentOnNewWindow: false,
+              showThumbnails: true,
               showDirectoryPanel: false,
               browseMode: continuous
                   ? FolderBrowseMode.recursiveFlat
@@ -2084,7 +2121,11 @@ void main() {
       final page = ViewerPage(
         key: viewerKey,
         initialPath: _archive(directory, 'lifecycle.cbz').path,
-        initialSettings: const ViewerSettings(showDirectoryPanel: false),
+        initialSettings: const ViewerSettings(
+          openRecentOnNewWindow: false,
+          showThumbnails: true,
+          showDirectoryPanel: false,
+        ),
         configStore: AppConfigStore(filePath: '${directory.path}/config.json'),
         archiveService: ArchiveService(
           cachePolicy: ArchiveCachePolicy(
@@ -2173,6 +2214,8 @@ void main() {
         );
         addTearDown(() => _deleteFixture(directory));
         final settings = ViewerSettings(
+          openRecentOnNewWindow: false,
+          showThumbnails: true,
           showDirectoryPanel: false,
           archiveContinuousReading: continuous,
         );
@@ -2320,7 +2363,15 @@ void main() {
       final source = _navigationArchive(directory);
       await _pumpArchiveHost(
         tester,
-        _host(source, settings: const ViewerSettings(pinDirectoryPanel: true)),
+        _host(
+          source,
+          settings: const ViewerSettings(
+            openRecentOnNewWindow: false,
+            showDirectoryPanel: true,
+            showThumbnails: true,
+            pinDirectoryPanel: true,
+          ),
+        ),
       );
       await _waitForSelectedImage(tester);
       final controller = _bar(tester)!.controller;
@@ -2609,6 +2660,8 @@ void main() {
         _host(
           _scrollFixture(directory, archiveView),
           settings: const ViewerSettings(
+            openRecentOnNewWindow: false,
+            showThumbnails: true,
             showDirectoryPanel: false,
             doublePageFirstAlone: false,
           ),
@@ -2717,6 +2770,8 @@ void main() {
           _host(
             _scrollFixture(directory, archiveView),
             settings: const ViewerSettings(
+              openRecentOnNewWindow: false,
+              showThumbnails: true,
               showDirectoryPanel: false,
               doublePageFirstAlone: false,
             ),
@@ -2838,6 +2893,8 @@ void main() {
           _host(
             _scrollFixture(directory, archiveView),
             settings: const ViewerSettings(
+              openRecentOnNewWindow: false,
+              showThumbnails: true,
               showDirectoryPanel: false,
               doublePageFirstAlone: false,
             ),
@@ -2945,6 +3002,8 @@ void main() {
             _host(
               _scrollFixture(directory, archiveView),
               settings: const ViewerSettings(
+                openRecentOnNewWindow: false,
+                showThumbnails: true,
                 showDirectoryPanel: false,
                 doublePageFirstAlone: false,
                 interaction: ViewerInteractionSettings(
@@ -3040,6 +3099,8 @@ void main() {
       _host(
         _scrollFixture(directory, false),
         settings: const ViewerSettings(
+          openRecentOnNewWindow: false,
+          showThumbnails: true,
           showDirectoryPanel: false,
           interaction: ViewerInteractionSettings(
             holdDelayMs: 200,
@@ -3101,6 +3162,8 @@ void main() {
         _host(
           _scrollFixture(directory, false),
           settings: const ViewerSettings(
+            openRecentOnNewWindow: false,
+            showThumbnails: true,
             showDirectoryPanel: false,
             interaction: ViewerInteractionSettings(
               wheelAction: WheelAction.zoom,
@@ -3201,6 +3264,8 @@ void main() {
             _host(
               source,
               settings: ViewerSettings(
+                openRecentOnNewWindow: false,
+                showThumbnails: true,
                 showDirectoryPanel: false,
                 doublePageFirstAlone: firstAlone ?? true,
               ),
@@ -3304,6 +3369,8 @@ void main() {
               source,
               key: ValueKey(source.path),
               settings: const ViewerSettings(
+                openRecentOnNewWindow: false,
+                showThumbnails: true,
                 showDirectoryPanel: false,
                 archivePrefetchMode: ArchivePrefetchMode.off,
                 archiveMemoryBudgetMiB: 16,
@@ -3547,6 +3614,8 @@ void main() {
         _host(
           source,
           settings: const ViewerSettings(
+            openRecentOnNewWindow: false,
+            showThumbnails: true,
             showDirectoryPanel: false,
             archivePrefetchMode: ArchivePrefetchMode.off,
           ),
@@ -3674,7 +3743,11 @@ void _mockHost(WidgetTester tester) {
 Widget _host(
   File source, {
   Key? key,
-  ViewerSettings? settings = const ViewerSettings(showDirectoryPanel: false),
+  ViewerSettings? settings = const ViewerSettings(
+    openRecentOnNewWindow: false,
+    showThumbnails: true,
+    showDirectoryPanel: false,
+  ),
   ThemeData? themeOverride,
   AppConfigStore? configStore,
 }) {

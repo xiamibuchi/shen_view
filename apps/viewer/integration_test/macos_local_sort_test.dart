@@ -49,6 +49,8 @@ void main() {
           child: ShenViewApp(
             initialPath: '${folder.path}/01 amber.png',
             initialSettings: const ViewerSettings(
+              openRecentOnNewWindow: false,
+              showThumbnails: true,
               localeCode: 'zh',
               sortOrder: SortOrder.fileSystem,
               showDirectoryPanel: false,

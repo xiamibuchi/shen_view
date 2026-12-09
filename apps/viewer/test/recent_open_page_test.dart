@@ -250,6 +250,7 @@ void main() {
             ViewerPage(
               configStore: config,
               initialSettings: const ViewerSettings(
+                showThumbnails: true,
                 watchFolderChanges: false,
                 showDirectoryPanel: false,
                 openRecentOnNewWindow: true,
@@ -313,6 +314,9 @@ void main() {
           ViewerPage(
             configStore: config,
             initialSettings: ViewerSettings(
+              openRecentOnNewWindow: false,
+              showDirectoryPanel: true,
+              showThumbnails: true,
               watchFolderChanges: false,
               pinDirectoryPanel: true,
               directoryPanelWidth: 280,
@@ -442,6 +446,7 @@ void main() {
             ),
           ),
           initialSettings: const ViewerSettings(
+            showThumbnails: true,
             watchFolderChanges: false,
             showDirectoryPanel: false,
             openRecentOnNewWindow: true,
@@ -501,6 +506,8 @@ void main() {
           initialPath: empty.path,
           configStore: config,
           initialSettings: const ViewerSettings(
+            openRecentOnNewWindow: false,
+            showThumbnails: true,
             showDirectoryPanel: false,
             watchFolderChanges: false,
           ),
@@ -747,6 +754,8 @@ void main() {
             initialPath: image!.path,
             configStore: config,
             initialSettings: const ViewerSettings(
+              openRecentOnNewWindow: false,
+              showThumbnails: true,
               showDirectoryPanel: false,
               watchFolderChanges: false,
             ),
@@ -806,6 +815,8 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final (root, config, _) = await _fixture(tester);
     const initial = ViewerSettings(
+      openRecentOnNewWindow: false,
+      showThumbnails: true,
       watchFolderChanges: false,
       recentOpenLimit: 100,
       showDirectoryPanel: false,
@@ -888,6 +899,8 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       var settings = const ViewerSettings(
+        openRecentOnNewWindow: false,
+        showThumbnails: true,
         showDirectoryPanel: false,
         watchFolderChanges: false,
       );
