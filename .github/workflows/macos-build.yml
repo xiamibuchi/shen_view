@@ -6,6 +6,9 @@ on:
       ref:
         type: string
         required: true
+      base-sha:
+        type: string
+        required: true
       artifact-name:
         type: string
         required: true
@@ -15,6 +18,9 @@ on:
       test-group:
         type: string
         default: all
+      validation-mode:
+        type: string
+        default: full
       commit-compat:
         type: boolean
         default: true
@@ -57,6 +63,13 @@ jobs:
           fetch-depth: 0
           lfs: true
           persist-credentials: false
+      - name: Select affected validation
+        if: inputs.validation-mode == 'affected'
+        env:
+          CI_BASE_SHA: ${{ inputs.base-sha }}
+        run: |
+          mkdir -p artifacts/ci
+          python3 tool/check/affected_ci.py --base "$CI_BASE_SHA" --head HEAD --platform macos --output artifacts/ci/affected-plan.json
       - name: Test commit validator and hooks on macOS
         if: inputs.commit-compat
         run: sh tool/check/commit_message_test.sh
@@ -169,6 +182,7 @@ jobs:
           flutter pub run custom_lint
           flutter analyze --no-pub
       - name: Flutter tests with bundled codecs
+        if: inputs.validation-mode == 'full'
         env:
           TEST_GROUP: ${{ inputs.test-group }}
         run: |
@@ -178,12 +192,58 @@ jobs:
           test -x "$SHENVIEW_GAINMAP"
           test -f "$VK_DRIVER_FILES"
           python3 tool/check/flutter_tests.py --group "$TEST_GROUP" --require-native 2>&1 | tee artifacts/ci/tests.log
+      - name: Run affected Flutter tests
+        if: inputs.validation-mode == 'affected'
+        run: |
+          tests=()
+          while IFS= read -r path; do
+            tests+=("$path")
+          done < <(python3 - <<'PY'
+          import json
+          from pathlib import Path
+          for path in json.loads(Path('artifacts/ci/affected-plan.json').read_text())['flutter_tests']:
+              print(path)
+          PY
+          )
+          if [ "${#tests[@]}" -eq 0 ]; then
+            echo 'No affected Flutter tests.'
+            exit 0
+          fi
+          python3 tool/check/flutter_tests.py --files "${tests[@]}" --require-native 2>&1 | tee artifacts/ci/tests.log
       - name: Real app playback and viewer regression
+        if: inputs.validation-mode == 'full'
         run: |
           cd apps/viewer
           env -u VK_DRIVER_FILES -u VK_ICD_FILENAMES flutter test -d macos --no-pub integration_test/macos_vulkan_runtime_test.dart --dart-define=NATIVE_DECODER_FIXTURES="$GITHUB_WORKSPACE/apps/viewer/testdata/formats" 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/ci/vulkan-runtime.log"
           flutter test -d macos --no-pub integration_test/photo_media_playback_test.dart 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/ci/photo-media.log"
           flutter test -d macos --no-pub integration_test/viewer_regression_test.dart 2>&1 | tee "$GITHUB_WORKSPACE/artifacts/ci/viewer-regression.log"
+      - name: Run affected macOS integration tests
+        if: inputs.validation-mode == 'affected'
+        run: |
+          tests=()
+          while IFS= read -r path; do
+            tests+=("$path")
+          done < <(python3 - <<'PY'
+          import json
+          from pathlib import Path
+          for path in json.loads(Path('artifacts/ci/affected-plan.json').read_text())['integration_tests']:
+              print(path)
+          PY
+          )
+          if [ "${#tests[@]}" -eq 0 ]; then
+            echo 'No affected macOS integration tests.'
+            exit 0
+          fi
+          cd apps/viewer
+          fixtures="$GITHUB_WORKSPACE/apps/viewer/testdata/formats"
+          svg_fixtures="$GITHUB_WORKSPACE/apps/viewer/testdata/svg"
+          for test in "${tests[@]}"; do
+            if [ "$test" = integration_test/macos_vulkan_runtime_test.dart ]; then
+              env -u VK_DRIVER_FILES -u VK_ICD_FILENAMES flutter test -d macos --no-pub "$test" --dart-define=NATIVE_DECODER_FIXTURES="$fixtures"
+            else
+              flutter test -d macos --no-pub "$test" --dart-define=NATIVE_DECODER_FIXTURES="$fixtures" --dart-define=SVG_FIXTURES="$svg_fixtures"
+            fi
+          done
       - name: Package and verify app ZIP
         run: |
           bash tool/ci/package_macos.sh 2>&1 | tee artifacts/ci/package.log

@@ -40,14 +40,24 @@ WebView 插件的 mock 不会覆盖 `dart:io Platform`；依赖宿主桌面路�
 ~~~sh
 python3 tool/check/flutter_tests.py --group common
 python3 tool/check/flutter_tests.py --group platform --require-native
+python3 tool/check/flutter_tests.py --files test/image_resource_service_test.dart
 ~~~
 
 可用 `--flutter <SDK中的flutter路径>` 指定 SDK，`--inventory` 查看将运行的文件。
-默认 `--group all` 运行当前主机上的完整集合；`windows` 用于仅 Windows 随包提供的 GPU worker，
+默认 `--group all` 运行当前主机上的完整集合；`platform` 同时包含平台行为和真实解码，
+`--files` 只运行列出的测试文件。`windows` 用于仅 Windows 随包提供的 GPU worker，
 不把 macOS 的 Metal/Vulkan 验证移出平台验收。公共组与平台组不会重复选中文件。
 本地不带 `--require-native` 时保留可选工具缺失的跳过行为；公共组始终不允许跳过。
-CI 对真实解码强制执行，缺少 ImageMagick、RAW/AVIF/HEIF helper、FFmpeg、resvg 或测试编码器
-不能得到成功结论。完整发布仍运行全部测试和平台验包，不仅运行公共组。
+完整平台验收对真实解码强制执行，缺少 ImageMagick、RAW/AVIF/HEIF helper、FFmpeg、resvg
+或测试编码器不能得到成功结论。PR 通过 `affected_ci.py` 选择直接 import 改动源码的测试、
+引用改动样本的测试和改动的集成测试；原生、构建、打包及 CI 服务也按组件选择。
+完整发布仍运行全部测试和平台验包。
+
+查看某个 PR 在指定平台会选择的测试：
+
+~~~sh
+python3 tool/check/affected_ci.py --base origin/release/0.2.0 --head HEAD --platform macos
+~~~
 
 报告默认写入 `artifacts/ci/flutter-<分组>.jsonl` 和对应 `.summary.json`，
 包括实际通过、失败与跳过用例；报告缺失、运行未结束或选中零用例均会失败。

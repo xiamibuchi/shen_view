@@ -10,17 +10,19 @@ function planChecks(files) {
     if (file === 'README.md' || /^docs\/(?:[^/]+\/)*[^/]+\.md$/.test(file)) continue;
     if (/^(?:\.githooks\/|tool\/check\/commit_message|\.github\/workflows\/)/.test(file) ||
         file === '.gitattributes') plan.commit_compat_required = true;
-    if (file.startsWith('apps/viewer/macos/') ||
+    if (file.startsWith('apps/viewer/integration_test/macos_') ||
+        file.startsWith('apps/viewer/macos/') ||
         /^native\/[^/]+\/macos\.[^/]+$/.test(file) ||
         /^tool\/build\/(?:build_(?:ffmpeg|hdr_codecs)_macos\.sh|bundle_macos_codecs\.(?:sh|py)|macos_native_cache\.py)$/.test(file) ||
         /^tool\/(?:ci\/package_macos\.sh|check\/macos_metal_smoke\.swift|check\/macos_native_cache_test\.py)$/.test(file)) {
       plan.macos_required = true;
-    } else if (file.startsWith('apps/viewer/windows/') ||
+    } else if (file.startsWith('apps/viewer/integration_test/windows_') ||
+        file.startsWith('apps/viewer/windows/') ||
         /^tool\/(?:build|release|check)\/[^/]*windows[^/]*\.ps1$/.test(file) ||
         file === 'tool/ci/windows.ps1') {
       plan.windows_required = true;
     } else {
-      // Shared and unclassified inputs retain the complete check set.
+      // Shared and unclassified inputs retain the complete job set.
       plan.quick_required = plan.common_required = plan.windows_required = plan.macos_required = true;
     }
   }

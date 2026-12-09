@@ -48,14 +48,17 @@ README.md、docs/ 下普通 Markdown 说明不运行平台构建；macOS、Windo
   平台验收不等待 Common tests，PR checks 最终要求两者及所需平台全部通过。
   平台验收用 `!cancelled()` 处理可选依赖跳过，推送新提交时允许取消旧作业；
   作业级 `always()` 仅保留在汇总检查，避免旧验收阻塞新的并发运行。
-  Windows/macOS 各保留一个平台验收 job，执行平台行为、真实解码测试和原有构建、打包验证。
-  发布工作流不传 static-checked/test-group，因此合并提交仍在 Windows 重新运行完整检查。
+  Windows/macOS 各保留一个平台验收 job，PR 只运行与改动文件直接关联的测试。
+  Dart 源码按 import 选择直接覆盖它的平台测试，测试样本按引用选择测试，集成测试只跑改动文件。
+  原生、构建、打包和 CI 改动只执行对应组件检查；发布工作流不传选择性参数，仍运行完整检查。
 - 测试以库级 `@Tags` 分组：无标签为公共测试，`platform` 为路径、文件锁、进程、目录监听等
   平台行为，`native` 为依赖真实解码器的测试。混合文件保守放在平台组，保留其中的公共断言。
   `windows` 标记当前仅 Windows 随包提供的 HDR video worker 测试；macOS 的 Dolby Vision
   CLI 解码和包内 Vulkan 初始化仍由原有解码与实机用例验证。
   `tool/check/flutter_tests.py` 从标签选择实际测试文件，公共组与平台组互斥并覆盖当前主机的全集。
-  公共组不允许跳过；平台 CI 使用 `--require-native`，真实解码用例缺组件而跳过会失败。
+  PR 使用 `tool/check/affected_ci.py` 选择直接受影响的平台测试和组件检查，
+  完整平台组同时选 `platform` 和 `native`。公共组不允许跳过；
+  完整平台验收使用 `--require-native`，真实解码用例缺组件而跳过会失败。
   macOS 安装 sevenzip 以实际运行固实包编码样本，避免整组因缺编码器而跳过。
   每次测试保留 JSONL 和通过/失败/跳过摘要，普通平台专属跳过仍逐项记录。
 - 需要候选 SDK 时，HDR 依赖和 FFmpeg 在两个独立 Windows job 构建，均成功后才启动应用构建与验包。
@@ -128,7 +131,8 @@ macOS Release 构建后从仓库根目录运行 `bash tool/ci/package_macos.sh`�
 支持 -PayloadDirectory 复用已验证的干净载荷；此时不能声称重新构建了应用。
 
 windows.ps1 默认执行完整流程，也可用 -Phase Prepare/Build/Test/Package 分段复验。
-Test 默认包含完整静态检查和测试；-StaticChecked 仅用于已有独立静态检查门禁的 PR 工作流。
+Test 默认包含完整静态测试、原生检查和烟测；-StaticChecked 仅用于已有独立静态检查门禁的
+PR 工作流，-AffectedPlan 按改动关联的测试和组件执行验证。
 
 ## Release 草稿
 

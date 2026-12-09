@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from flutter_tests import annotation, inventory, select_suites, summarize, VIEWER
+from flutter_tests import annotation, inventory, select_files, select_suites, summarize, VIEWER
 
 
 class TestGroupsTest(unittest.TestCase):
@@ -31,6 +31,15 @@ class TestGroupsTest(unittest.TestCase):
             self.assertEqual(shared | desktop, set(select_suites(suites, 'all', system)))
             self.assertEqual(shared, {common})
             self.assertEqual(desktop, {native, platform, windows} if system == 'win32' else {native, platform})
+
+    def test_explicit_files_select_only_the_affected_suites(self):
+        first = self.suite('first')
+        second = self.suite('second', ['platform'])
+        suites = inventory(self.root)
+        self.assertEqual(select_files(suites, ['first_test.dart', 'second_test.dart'], self.root),
+                         [first, second])
+        with self.assertRaises(ValueError):
+            select_files(suites, ['missing_test.dart'], self.root)
 
     def test_invalid_or_unclassified_optional_dependencies_fail(self):
         for tags, body in [

@@ -1,7 +1,8 @@
 function validateGate(needs) {
   if (needs.plan?.result !== 'success') throw new Error('plan must succeed');
   const outputs = needs.plan.outputs ?? {};
-  for (const name of ['quick_required', 'common_required', 'windows_required', 'macos_required', 'commit_compat_required']) {
+  for (const name of ['quick_required', 'common_required', 'windows_required', 'macos_required',
+    'commit_compat_required']) {
     if (!['true', 'false'].includes(outputs[name])) throw new Error(`Missing CI plan: ${name}`);
   }
   if (outputs.commit_compat_required === 'true' &&
