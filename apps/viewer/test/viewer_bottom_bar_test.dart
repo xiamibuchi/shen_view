@@ -119,8 +119,32 @@ void main() {
       await scroll(const Offset(0, -20));
       expect(controller.currentIndex, 2);
       expect(selections, 4);
+
+      final center = tester.getCenter(find.byType(ListView));
+      final trackpad = await tester.createGesture(
+        kind: PointerDeviceKind.trackpad,
+      );
+      await trackpad.panZoomStart(center);
+      for (final distance in [20.0, 100.0, 200.0, 400.0]) {
+        await trackpad.panZoomUpdate(center, pan: Offset(0, -distance));
+        expect(selections, 4);
+      }
+      await trackpad.panZoomEnd();
+      expect(controller.currentIndex, 3);
+      expect(selections, 5);
+
+      await tester.pumpAndSettle();
+      final beforeSwipe = position.pixels;
+      await trackpad.panZoomStart(center);
+      await trackpad.panZoomUpdate(center, pan: const Offset(-40, -4));
+      await trackpad.panZoomUpdate(center, pan: const Offset(-120, -22));
+      await trackpad.panZoomEnd();
+      await tester.pumpAndSettle();
+      expect(position.pixels, greaterThan(beforeSwipe));
+      expect(selections, 5);
       await tester.pumpWidget(const SizedBox());
     },
+    variant: const TargetPlatformVariant({TargetPlatform.macOS}),
   );
 
   testWidgets(

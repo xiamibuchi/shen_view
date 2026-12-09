@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -20,6 +21,8 @@ import '../domain/viewer_mode.dart';
 import 'localized_labels.dart';
 import 'components/app_icon_button.dart';
 import 'compact_chapter_bar.dart';
+import 'macos_trackpad_gesture.dart';
+import 'macos_trackpad_pan_detector.dart';
 import 'resource_image.dart';
 import 'scroll_navigation_controller.dart';
 import 'source_image_view.dart';
@@ -44,6 +47,7 @@ class ViewerBottomBar extends StatelessWidget {
     this.showFileNames = true,
     this.viewportVisible = true,
     this.interaction = const ViewerInteractionSettings(),
+    this.nativeTrackpadNavigation = false,
     this.onNavigate,
     this.onCancelArchiveOpening,
     this.onOpenChapter,
@@ -65,6 +69,7 @@ class ViewerBottomBar extends StatelessWidget {
   final bool showFileNames;
   final bool viewportVisible;
   final ViewerInteractionSettings interaction;
+  final bool nativeTrackpadNavigation;
   final ValueChanged<int>? onNavigate;
 
   @override
@@ -101,6 +106,7 @@ class ViewerBottomBar extends StatelessWidget {
                     showFileNames: showFileNames,
                     interaction: interaction,
                     onNavigate: onNavigate,
+                    nativeTrackpadNavigation: nativeTrackpadNavigation,
                   ),
           ),
         ],
@@ -169,6 +175,7 @@ class _ThumbnailStrip extends StatefulWidget {
     required this.interaction,
     required this.onNavigate,
     required this.viewportVisible,
+    required this.nativeTrackpadNavigation,
   });
 
   final ViewerController controller;
@@ -178,6 +185,7 @@ class _ThumbnailStrip extends StatefulWidget {
   final ViewerInteractionSettings interaction;
   final ValueChanged<int>? onNavigate;
   final bool viewportVisible;
+  final bool nativeTrackpadNavigation;
 
   @override
   State<_ThumbnailStrip> createState() => _ThumbnailStripState();
@@ -190,6 +198,12 @@ class _ThumbnailStripState extends State<_ThumbnailStrip> {
 
   late final ScrollController _scrollController;
   final _scrollNavigation = ScrollNavigationController();
+  MacosTrackpadGesture? _trackpadGesture;
+  double? _trackpadScrollOrigin;
+  Offset _trackpadPanOrigin = Offset.zero;
+  Offset _nativeTrackpadPan = Offset.zero;
+  Offset _nativeTrackpadStep = Offset.zero;
+  int? _nativeTrackpadLastReportMs;
   String? _lastSelection;
   bool _selectionAnimationRunning = false;
   bool _viewportScheduled = false;
@@ -249,6 +263,11 @@ class _ThumbnailStripState extends State<_ThumbnailStrip> {
       oldWidget.controller.removeListener(_onControllerChanged);
       widget.controller.addListener(_onControllerChanged);
       _lastSelection = null;
+      _trackpadGesture = null;
+    }
+    if (!widget.viewportVisible) {
+      _trackpadGesture = null;
+      _trackpadScrollOrigin = null;
     }
     _scheduleSelectionIntoView();
     _scheduleViewport();
@@ -345,7 +364,7 @@ class _ThumbnailStripState extends State<_ThumbnailStrip> {
         pressed.contains(LogicalKeyboardKey.controlRight);
     final direction = _scrollNavigation.handle(
       event,
-      enabled: !ctrlPressed,
+      enabled: !ctrlPressed && !widget.nativeTrackpadNavigation,
       interval: Duration(milliseconds: widget.interaction.wheelIntervalMs),
     );
     if (ctrlPressed) return;
@@ -359,7 +378,8 @@ class _ThumbnailStripState extends State<_ThumbnailStrip> {
       }
       return;
     }
-    final delta = event.scrollDelta.dx * widget.interaction.scrollSpeed;
+    final scale = defaultTargetPlatform == TargetPlatform.macOS ? 0.35 : 1.0;
+    final delta = event.scrollDelta.dx * widget.interaction.scrollSpeed * scale;
     if (!delta.isFinite) return;
     final target = (position.pixels + delta).clamp(
       position.minScrollExtent,
@@ -368,10 +388,128 @@ class _ThumbnailStripState extends State<_ThumbnailStrip> {
     _scrollController.jumpTo(target);
   }
 
+  void _trackpadStart(PointerPanZoomStartEvent event) {
+    if (defaultTargetPlatform != TargetPlatform.macOS ||
+        !widget.viewportVisible ||
+        HardwareKeyboard.instance.isControlPressed) {
+      return;
+    }
+    _trackpadGesture = MacosTrackpadGesture(event.pointer);
+    _trackpadPanOrigin = Offset.zero;
+    _trackpadScrollOrigin = _scrollController.hasClients
+        ? _scrollController.position.pixels
+        : null;
+  }
+
+  void _trackpadUpdate(PointerPanZoomUpdateEvent event) {
+    final gesture = _trackpadGesture;
+    if (gesture == null || gesture.pointer != event.pointer) return;
+    if (HardwareKeyboard.instance.isControlPressed) {
+      _trackpadGesture = null;
+      _trackpadScrollOrigin = null;
+      return;
+    }
+    gesture.update(event);
+    final origin = _trackpadScrollOrigin;
+    if (!widget.nativeTrackpadNavigation ||
+        origin == null ||
+        !_scrollController.hasClients ||
+        gesture.pan.dx.abs() <= gesture.pan.dy.abs() * 1.2) {
+      return;
+    }
+    final position = _scrollController.position;
+    final difference = gesture.pan.dx - _trackpadPanOrigin.dx;
+    _scrollController.jumpTo(
+      (origin - difference * 0.35).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      ),
+    );
+  }
+
+  void _trackpadEnd(PointerPanZoomEndEvent event) {
+    final gesture = _trackpadGesture;
+    if (gesture == null || gesture.pointer != event.pointer) return;
+    _trackpadGesture = null;
+    _trackpadScrollOrigin = null;
+    if (HardwareKeyboard.instance.isControlPressed) return;
+    final direction = gesture.swipeDirection(Axis.vertical, threshold: 48);
+    if (direction != null) {
+      _selectRelative(widget.interaction.reverseWheel ? -direction : direction);
+    }
+  }
+
+  void _nativeTrackpadStart(ScaleStartDetails details) {
+    _nativeTrackpadPan = Offset.zero;
+    _nativeTrackpadStep = Offset.zero;
+    _nativeTrackpadLastReportMs = null;
+  }
+
+  void _nativeTrackpadUpdate(ScaleUpdateDetails details) {
+    final delta = details.focalPointDelta;
+    _nativeTrackpadPan += delta;
+    _nativeTrackpadStep += delta;
+    final horizontal =
+        _nativeTrackpadPan.dx.abs() > _nativeTrackpadPan.dy.abs() * 1.2;
+    if (horizontal) {
+      if (!_scrollController.hasClients) return;
+      final position = _scrollController.position;
+      _scrollController.jumpTo(
+        (position.pixels - delta.dx * 0.35).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+      );
+      return;
+    }
+    _reportNativeTrackpadSwipe();
+  }
+
+  void _reportNativeTrackpadSwipe() {
+    if (_nativeTrackpadStep.dy.abs() < 48 ||
+        _nativeTrackpadStep.dy.abs() <= _nativeTrackpadStep.dx.abs() * 1.2) {
+      return;
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final last = _nativeTrackpadLastReportMs;
+    if (last != null && now - last < widget.interaction.wheelIntervalMs) {
+      return;
+    }
+    final direction = _nativeTrackpadStep.dy < 0 ? 1 : -1;
+    _selectRelative(widget.interaction.reverseWheel ? -direction : direction);
+    _nativeTrackpadLastReportMs = now;
+    _nativeTrackpadStep = Offset(
+      _nativeTrackpadStep.dx,
+      _nativeTrackpadStep.dy + direction * 48,
+    );
+  }
+
+  void _nativeTrackpadEnd(ScaleEndDetails details) {
+    _reportNativeTrackpadSwipe();
+    _nativeTrackpadPan = Offset.zero;
+    _nativeTrackpadStep = Offset.zero;
+    _nativeTrackpadLastReportMs = null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final entries = widget.controller.entries;
     return Listener(
+      onPointerPanZoomStart: widget.nativeTrackpadNavigation
+          ? null
+          : _trackpadStart,
+      onPointerPanZoomUpdate: widget.nativeTrackpadNavigation
+          ? null
+          : _trackpadUpdate,
+      onPointerPanZoomEnd: widget.nativeTrackpadNavigation
+          ? null
+          : _trackpadEnd,
+      onPointerCancel: (event) {
+        if (_trackpadGesture?.pointer == event.pointer) {
+          _trackpadGesture = null;
+          _trackpadScrollOrigin = null;
+        }
+      },
       onPointerSignal: (event) {
         if (event is PointerScrollInertiaCancelEvent) _scrollNavigation.reset();
         if (event is PointerScrollEvent) _scrollByWheel(event);
@@ -384,42 +522,53 @@ class _ThumbnailStripState extends State<_ThumbnailStrip> {
               .toDouble();
           _viewportPadding = sidePadding;
           _scheduleViewport();
+          Widget scrollable = ScrollConfiguration(
+            behavior: _ThumbnailScrollBehavior(
+              includeTrackpad: !widget.nativeTrackpadNavigation,
+            ),
+            child: ListView.builder(
+              controller: _scrollController,
+              scrollDirection: Axis.horizontal,
+              physics: const ClampingScrollPhysics(),
+              dragStartBehavior: DragStartBehavior.start,
+              padding: EdgeInsets.symmetric(horizontal: sidePadding),
+              itemExtent: itemWidth,
+              // Mounted tiles are visible demand. Do not start eight extra
+              // decodes on either side when background loading is paused.
+              scrollCacheExtent: const ScrollCacheExtent.pixels(0),
+              itemCount: entries.length,
+              itemBuilder: (context, index) {
+                final item = entries[index];
+                return _ThumbnailItem(
+                  key: ValueKey(item.id),
+                  index: index,
+                  label:
+                      (widget.controller.activeBrowseMode.isFlat ||
+                          widget.controller.isArchiveView)
+                      ? item.relativePath
+                      : item.name,
+                  image: _thumbnailWidget(context, item),
+                  selected: index == widget.controller.currentIndex,
+                  showFileName: widget.showFileNames,
+                  onSelected: () {
+                    widget.onSelect(index);
+                    _scheduleSelectionIntoView();
+                  },
+                );
+              },
+            ),
+          );
+          if (widget.nativeTrackpadNavigation) {
+            scrollable = MacosTrackpadPanDetector(
+              onStart: _nativeTrackpadStart,
+              onUpdate: _nativeTrackpadUpdate,
+              onEnd: _nativeTrackpadEnd,
+              child: scrollable,
+            );
+          }
           return NotificationListener<ScrollNotification>(
             onNotification: _onScrollNotification,
-            child: ScrollConfiguration(
-              behavior: const _ThumbnailScrollBehavior(),
-              child: ListView.builder(
-                controller: _scrollController,
-                scrollDirection: Axis.horizontal,
-                physics: const ClampingScrollPhysics(),
-                dragStartBehavior: DragStartBehavior.start,
-                padding: EdgeInsets.symmetric(horizontal: sidePadding),
-                itemExtent: itemWidth,
-                // Mounted tiles are visible demand. Do not start eight extra
-                // decodes on either side when background loading is paused.
-                scrollCacheExtent: const ScrollCacheExtent.pixels(0),
-                itemCount: entries.length,
-                itemBuilder: (context, index) {
-                  final item = entries[index];
-                  return _ThumbnailItem(
-                    key: ValueKey(item.id),
-                    index: index,
-                    label:
-                        (widget.controller.activeBrowseMode.isFlat ||
-                            widget.controller.isArchiveView)
-                        ? item.relativePath
-                        : item.name,
-                    image: _thumbnailWidget(context, item),
-                    selected: index == widget.controller.currentIndex,
-                    showFileName: widget.showFileNames,
-                    onSelected: () {
-                      widget.onSelect(index);
-                      _scheduleSelectionIntoView();
-                    },
-                  );
-                },
-              ),
-            ),
+            child: scrollable,
           );
         },
       ),
@@ -493,13 +642,15 @@ class _ThumbnailStripState extends State<_ThumbnailStrip> {
 }
 
 class _ThumbnailScrollBehavior extends MaterialScrollBehavior {
-  const _ThumbnailScrollBehavior();
+  const _ThumbnailScrollBehavior({required this.includeTrackpad});
+
+  final bool includeTrackpad;
 
   @override
   Set<PointerDeviceKind> get dragDevices => {
     ...super.dragDevices,
     PointerDeviceKind.mouse,
-    PointerDeviceKind.trackpad,
+    if (includeTrackpad) PointerDeviceKind.trackpad,
   };
 }
 

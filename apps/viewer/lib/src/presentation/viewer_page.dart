@@ -685,6 +685,11 @@ class _ViewerPageState extends State<ViewerPage>
   final _fileOperations = FileOperationService();
   final _resources = ImageResourceService();
   static const _macWindowControls = MethodChannel('shenview/window_controls');
+  static const _macTrackpad = MethodChannel('shenview/macos_trackpad');
+  final _canvasGestureKey = GlobalKey();
+  final _thumbnailGestureKey = GlobalKey();
+  bool _nativeTrackpadReady = false;
+  int? _macTrackpadIntervalMs;
   bool? _macControlsVisible;
   bool _showToolbar = true;
   bool _toolbarPointerInside = false;
@@ -829,6 +834,17 @@ class _ViewerPageState extends State<ViewerPage>
   @override
   void initState() {
     super.initState();
+    if (defaultTargetPlatform == TargetPlatform.macOS) {
+      _macTrackpad.setMethodCallHandler(_handleMacTrackpad);
+      _updateMacTrackpadRepeatInterval();
+      unawaited(
+        _macTrackpad.invokeMethod<bool>('ready').then((ready) {
+          if (mounted && ready == true) {
+            setState(() => _nativeTrackpadReady = true);
+          }
+        }, onError: (Object _) {}),
+      );
+    }
     if (_usesWindowsTray) {
       DesktopInstancePlatform.listenForWindowsWindowActions(
         onClose: onWindowClose,
@@ -920,11 +936,26 @@ class _ViewerPageState extends State<ViewerPage>
   }
 
   void _onSessionChanged() {
+    _updateMacTrackpadRepeatInterval();
     _autoPlay.configure(_session.settings.autoPlay, _session.mode);
     if (!_restoringReading) _saveReadingState();
     if (_contextMenuOpen) _scheduleContextMenuClose();
     _scheduleNeighborPrecache();
     if (mounted) setState(() {});
+  }
+
+  void _updateMacTrackpadRepeatInterval() {
+    if (defaultTargetPlatform != TargetPlatform.macOS) return;
+    final milliseconds = _session.settings.interaction.wheelIntervalMs;
+    if (_macTrackpadIntervalMs == milliseconds) return;
+    _macTrackpadIntervalMs = milliseconds;
+    unawaited(
+      _macTrackpad
+          .invokeMethod<void>('setRepeatInterval', {
+            'milliseconds': milliseconds,
+          })
+          .then<void>((_) {}, onError: (Object _) {}),
+    );
   }
 
   void _scheduleReadingSave() {
@@ -2881,13 +2912,13 @@ class _ViewerPageState extends State<ViewerPage>
     _session.resetForEntry();
   }
 
-  void _rotateDisplay() {
+  void _rotateDisplay([int quarterTurns = 1]) {
     _pendingEntryView = null;
     _resettingScale = true;
     _pendingZoomReferenceActualScale = null;
     _transformController.value = Matrix4.identity();
     _viewResetRequest++;
-    _session.rotateDisplay();
+    _session.rotateDisplay(quarterTurns);
   }
 
   void _toggleHorizontalFlip() {
@@ -5099,6 +5130,138 @@ class _ViewerPageState extends State<ViewerPage>
     }
   }
 
+  Future<void> _handleMacTrackpad(MethodCall call) async {
+    if (!mounted ||
+        !_windowFocused ||
+        _gridVisible ||
+        _contextMenuOpen ||
+        _colorPicker.active) {
+      return;
+    }
+    final arguments = call.arguments;
+    if (arguments is! Map) return;
+    final x = arguments['x'];
+    final y = arguments['y'];
+    if (x is! num || y is! num || !x.isFinite || !y.isFinite) return;
+    final position = Offset(x.toDouble(), y.toDouble());
+
+    if (call.method == 'scrollSwipe') {
+      _handleMacTrackpadScroll(arguments, position);
+      return;
+    }
+    if (call.method == 'rotate') {
+      final turns = arguments['turns'];
+      if (turns is num && _isMacTrackpadHit(_canvasGestureKey, position)) {
+        _rotateDisplay(turns.sign.toInt());
+      }
+      return;
+    }
+    if (call.method != 'smartMagnify') return;
+
+    final canvas = _canvasGestureKey.currentContext?.findRenderObject();
+    if (canvas is! RenderBox || !canvas.attached) return;
+    final hit = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(
+      hit,
+      position,
+      View.of(context).viewId,
+    );
+    if (!hit.path.any((entry) => entry.target == canvas)) return;
+
+    final scale = _transformController.value.getMaxScaleOnAxis();
+    final fit = _session.defaultScaleModeFor(_session.mode);
+    if (_session.scaleMode != fit || (scale - 1).abs() > 0.01) {
+      _setScaleMode(fit);
+      return;
+    }
+    _autoPlay.pause();
+    _viewportCommands.setScale(
+      math.max(2, 1 / _zoomReferenceScale),
+      focalPoint: canvas.globalToLocal(position),
+    );
+  }
+
+  void _handleMacTrackpadScroll(
+    Map<Object?, Object?> arguments,
+    Offset position,
+  ) {
+    final dx = arguments['dx'];
+    final dy = arguments['dy'];
+    final trackpad = arguments['trackpad'] == true;
+    if (dx is! num || dy is! num || !dx.isFinite || !dy.isFinite) return;
+    final canvasHit = _isMacTrackpadHit(_canvasGestureKey, position);
+    final thumbnailHit = _isMacTrackpadHit(_thumbnailGestureKey, position);
+
+    if (canvasHit) {
+      if (dx.abs() > dy.abs() * 1.2) {
+        final minimum = trackpad ? 28.0 : 1.0;
+        if (dx.abs() < minimum ||
+            dx.abs() < dy.abs() * 1.2 ||
+            !_session.fitMode ||
+            _transformController.value.getMaxScaleOnAxis() > 1.01 ||
+            _session.mode == ViewerMode.longImage ||
+            _session.mode == ViewerMode.comic ||
+            HardwareKeyboard.instance.isControlPressed ||
+            HardwareKeyboard.instance.isMetaPressed) {
+          return;
+        }
+        _swipeSpread(dx < 0 ? 1 : -1);
+        return;
+      }
+      final minimum = trackpad ? 28.0 : 1.0;
+      if (dy.abs() < minimum ||
+          dy.abs() < dx.abs() * 1.2 ||
+          _transformController.value.getMaxScaleOnAxis() > 1.01 ||
+          _session.mode == ViewerMode.longImage ||
+          _session.mode == ViewerMode.comic ||
+          HardwareKeyboard.instance.isControlPressed ||
+          HardwareKeyboard.instance.isMetaPressed ||
+          _session.settings.interaction.wheelAction != WheelAction.navigate) {
+        return;
+      }
+      final direction = dy < 0 ? 1 : -1;
+      _move(
+        _session.settings.interaction.reverseWheel ? -direction : direction,
+      );
+      return;
+    }
+
+    if (!_thumbnailsVisible || !thumbnailHit) {
+      return;
+    }
+    if (trackpad) return;
+    if (dy.abs() < 1 || dy.abs() < dx.abs() * 1.2) return;
+    final direction = dy < 0 ? 1 : -1;
+    _move(_session.settings.interaction.reverseWheel ? -direction : direction);
+  }
+
+  bool _isMacTrackpadHit(GlobalKey key, Offset position) {
+    final target = key.currentContext?.findRenderObject();
+    if (target is! RenderBox || !target.attached) return false;
+    final hit = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(
+      hit,
+      position,
+      View.of(context).viewId,
+    );
+    return hit.path.any((entry) => entry.target == target);
+  }
+
+  bool get _macTrackpadGestures =>
+      defaultTargetPlatform == TargetPlatform.macOS &&
+      !_nativeTrackpadReady &&
+      !_colorPicker.active;
+
+  bool get _canTurnWithTrackpad => _macTrackpadGestures && _session.fitMode;
+
+  void _swipeSpread(int direction) {
+    _move(
+      _session.readingDirection == ReadingDirection.rightToLeft
+          ? -direction
+          : direction,
+    );
+  }
+
   Widget _buildCanvas(ImageEntry? entry) {
     if (entry == null) {
       final tokens = ViewerThemeTokens.of(context);
@@ -5128,6 +5291,7 @@ class _ViewerPageState extends State<ViewerPage>
           ? const EdgeInsets.only(top: _topBarHeight)
           : EdgeInsets.zero,
       child: Listener(
+        key: _canvasGestureKey,
         onPointerDown: (_) => _focusNode.requestFocus(),
         onPointerMove: (event) {
           if (event.down) _autoPlay.pause();
@@ -5151,6 +5315,7 @@ class _ViewerPageState extends State<ViewerPage>
               milliseconds: _session.settings.interaction.wheelIntervalMs,
             ),
             enabled:
+                !_nativeTrackpadReady &&
                 _session.settings.interaction.wheelAction ==
                     WheelAction.navigate &&
                 _session.mode != ViewerMode.longImage &&
@@ -5239,6 +5404,8 @@ class _ViewerPageState extends State<ViewerPage>
                 : imageSize;
             return ZoomableViewport(
               key: const ValueKey('single-viewport'),
+              onTrackpadSwipe: _canTurnWithTrackpad ? _move : null,
+              onTrackpadRotate: _macTrackpadGestures ? _rotateDisplay : null,
               initialTransform: restoredEntry ?? _modeRestoreTransform,
               resetTransform: restoredEntry,
               zoomOnWheel:
@@ -5250,10 +5417,7 @@ class _ViewerPageState extends State<ViewerPage>
               controller: _transformController,
               commands: _viewportCommands,
               resetRequest: _viewResetRequest,
-              startAtTop:
-                  _session.scaleMode == ViewScaleMode.fitWidth ||
-                  _session.mode == ViewerMode.longImage ||
-                  _session.mode == ViewerMode.comic,
+              startAtTop: _session.scaleMode == ViewScaleMode.fitWidth,
               startAtLeft: _session.scaleMode == ViewScaleMode.fitHeight,
               zoomAroundCenter:
                   _session.settings.interaction.zoomCenter ==
@@ -5405,9 +5569,7 @@ class _ViewerPageState extends State<ViewerPage>
               viewport,
               rotatedContent(contentSize),
               referenceScale,
-              startAtTop:
-                  _session.mode == ViewerMode.longImage ||
-                  _session.scaleMode == ViewScaleMode.fitWidth,
+              startAtTop: _session.scaleMode == ViewScaleMode.fitWidth,
               startAtLeft: _session.scaleMode == ViewScaleMode.fitHeight,
               metadataReady:
                   metadata != null && (next == null || peerMetadata != null),
@@ -5459,12 +5621,13 @@ class _ViewerPageState extends State<ViewerPage>
               initialTransform: restoredEntry ?? _modeRestoreTransform,
               resetTransform: restoredEntry,
               onHorizontalSwipe: _session.mode == ViewerMode.doublePage
-                  ? (direction) => _move(
-                      _session.readingDirection == ReadingDirection.rightToLeft
-                          ? -direction
-                          : direction,
-                    )
+                  ? _swipeSpread
                   : null,
+              onTrackpadSwipe:
+                  _canTurnWithTrackpad && _session.mode == ViewerMode.doublePage
+                  ? _swipeSpread
+                  : null,
+              onTrackpadRotate: _macTrackpadGestures ? _rotateDisplay : null,
               resetRequest: _viewResetRequest,
               zoomOnWheel:
                   _session.mode == ViewerMode.doublePage &&
@@ -5482,9 +5645,7 @@ class _ViewerPageState extends State<ViewerPage>
               onVerticalBoundary: _session.mode == ViewerMode.longImage
                   ? _onVerticalBoundary
                   : null,
-              startAtTop:
-                  _session.mode == ViewerMode.longImage ||
-                  _session.scaleMode == ViewScaleMode.fitWidth,
+              startAtTop: _session.scaleMode == ViewScaleMode.fitWidth,
               startAtLeft: _session.scaleMode == ViewScaleMode.fitHeight,
               onWheel: _session.mode == ViewerMode.longImage ? (_) {} : null,
               onInteractionUpdate: (scale) {
@@ -7440,6 +7601,7 @@ class _ViewerPageState extends State<ViewerPage>
   Widget _buildBottomBar() => _hdrControlRegion(
     'thumbnails',
     ViewerBottomBar(
+      key: _thumbnailGestureKey,
       shortcuts: _shortcuts,
       controller: _controller,
       resources: _resources,
@@ -7453,6 +7615,7 @@ class _ViewerPageState extends State<ViewerPage>
       showFileNames: _session.settings.showThumbnailFileNames,
       viewportVisible: _thumbnailsVisible,
       interaction: _session.settings.interaction,
+      nativeTrackpadNavigation: _nativeTrackpadReady,
       onNavigate: _move,
     ),
   );

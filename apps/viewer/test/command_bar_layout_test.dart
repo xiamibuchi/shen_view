@@ -102,7 +102,7 @@ void main() {
     expect(layout.fileNameWidth, greaterThan(200));
   });
 
-  test('the sort label goes before the pin, and the pin before commands', () {
+  test('the sort label and commands collapse before the pin', () {
     // A short command list keeps the left group narrower than the right one, so
     // the right group drives the decisions here.
     const commands = 2;
@@ -128,7 +128,14 @@ void main() {
     }
     expect(firstWithoutPin, isNotNull);
     expect(at(firstWithoutPin!).compactSort, isTrue);
-    expect(at(firstWithoutPin).commandSlots, commands);
+    expect(at(firstWithoutPin).commandSlots, 1);
+  });
+
+  test('a narrow bar keeps always-on-top after commands move to overflow', () {
+    final layout = _resolve(560, commands: 8);
+    expect(layout.compactSort, isTrue);
+    expect(layout.showPin, isTrue);
+    expect(layout.showOverflow, isTrue);
   });
 
   test('commands leave one slot at a time down to the overflow trigger', () {

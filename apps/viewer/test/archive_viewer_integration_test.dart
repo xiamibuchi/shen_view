@@ -706,6 +706,8 @@ void main() {
             reason: '$mode / $label',
           );
           expect(widget.zoomAroundCenter, isTrue);
+          expect(widget.startAtTop, label == '适应宽度', reason: '$mode / $label');
+          expect(widget.startAtLeft, label == '适应高度', reason: '$mode / $label');
           expect(
             widget.controller.value.getMaxScaleOnAxis(),
             closeTo(1, 0.0001),
@@ -717,6 +719,37 @@ void main() {
       await _finishViewer(tester, source);
     },
   );
+
+  testWidgets('double-page last image centers without a peer', (tester) async {
+    _mockHost(tester);
+    final root = Directory.systemTemp.createTempSync('viewer-last-spread-');
+    addTearDown(() => _deleteFixture(root));
+    final source = _scrollFixture(root, false);
+    await _pumpArchiveHost(
+      tester,
+      _host(
+        source,
+        settings: const ViewerSettings(
+          showDirectoryPanel: false,
+          showThumbnails: true,
+          doublePageFirstAlone: false,
+        ),
+      ),
+    );
+    await _waitForSelectedImage(tester);
+    await _chooseMode(tester, '双页');
+    await _waitForSelectedImage(tester);
+    final controller = _bar(tester)!.controller;
+    controller.select(controller.entries.length - 1);
+    await _waitForSelectedImage(tester);
+    final finder = find.byType(ZoomableViewport);
+    final viewport = tester.getSize(finder);
+    final widget = tester.widget<ZoomableViewport>(finder);
+    final content = widget.contentSize;
+    final translation = widget.controller.value.getTranslation();
+    expect(translation.x, closeTo((viewport.width - content.width) / 2, 0.5));
+    expect(translation.y, closeTo((viewport.height - content.height) / 2, 0.5));
+  });
 
   for (final keepPosition in [false, true]) {
     testWidgets(
@@ -3150,6 +3183,109 @@ void main() {
   });
 
   testWidgets(
+    'macOS trackpad turns fitted spreads, rotates and smart zooms only the canvas',
+    (tester) async {
+      _mockHost(tester);
+      final root = Directory.systemTemp.createTempSync('mac-trackpad-');
+      addTearDown(() => _deleteFixture(root));
+      await _pumpArchiveHost(
+        tester,
+        _host(
+          _scrollFixture(root, false),
+          settings: const ViewerSettings(
+            showDirectoryPanel: false,
+            showThumbnails: true,
+            doublePageFirstAlone: false,
+            doublePageWideAlone: false,
+            readingDirection: ReadingDirection.rightToLeft,
+          ),
+        ),
+      );
+      await _waitForSelectedImage(tester);
+      final viewport = find.byType(ZoomableViewport);
+      final controller = _bar(tester)!.controller;
+      final transform = tester.widget<ZoomableViewport>(viewport).controller;
+      final trackpad = await tester.createGesture(
+        kind: PointerDeviceKind.trackpad,
+      );
+
+      Future<void> gesture(
+        Offset pan, {
+        double scale = 1,
+        double rotation = 0,
+      }) async {
+        final center = tester.getCenter(viewport);
+        await trackpad.panZoomStart(center);
+        await trackpad.panZoomUpdate(center, pan: pan * 0.3);
+        await trackpad.panZoomUpdate(
+          center,
+          pan: pan,
+          scale: scale,
+          rotation: rotation,
+        );
+        await trackpad.panZoomEnd();
+        await _drain(tester);
+      }
+
+      Future<void> smartZoom(Offset position) async {
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'shenview/macos_trackpad',
+          const StandardMethodCodec().encodeMethodCall(
+            MethodCall('smartMagnify', {'x': position.dx, 'y': position.dy}),
+          ),
+          null,
+        );
+        await _drain(tester);
+      }
+
+      await gesture(const Offset(-140, 0));
+      expect(controller.currentIndex, 1);
+      await _waitForSelectedImage(tester);
+      await gesture(const Offset(140, 0));
+      expect(controller.currentIndex, 0);
+      await _waitForSelectedImage(tester);
+      await _chooseMode(tester, '双页');
+      await _waitForSelectedImage(tester);
+
+      await gesture(const Offset(160, 8));
+      expect(controller.currentIndex, 2);
+      await _waitForSelectedImage(tester, minimum: 2);
+      await gesture(const Offset(-130, 115));
+      expect(controller.currentIndex, 2);
+      await gesture(const Offset(-160, 0), scale: 1.4);
+      expect(controller.currentIndex, 2);
+      expect(transform.value.getMaxScaleOnAxis(), greaterThan(1));
+      await gesture(const Offset(-160, 0));
+      expect(controller.currentIndex, 2);
+
+      Offset canvasCenter() => tester.getCenter(viewport);
+      await smartZoom(tester.getCenter(find.byType(ViewerBottomBar)));
+      expect(transform.value.getMaxScaleOnAxis(), greaterThan(1));
+      await smartZoom(canvasCenter());
+      expect(transform.value.getMaxScaleOnAxis(), closeTo(1, 0.001));
+      await smartZoom(canvasCenter());
+      expect(transform.value.getMaxScaleOnAxis(), greaterThanOrEqualTo(2));
+      await smartZoom(canvasCenter());
+
+      Finder rotation(int turns) => find.descendant(
+        of: viewport,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is RotatedBox && widget.quarterTurns == turns,
+        ),
+      );
+      await gesture(const Offset(-110, 0), rotation: 0.8);
+      expect(rotation(1), findsWidgets);
+      expect(controller.currentIndex, 2);
+      await gesture(Offset.zero, rotation: -0.8);
+      expect(rotation(0), findsWidgets);
+      await gesture(const Offset(-160, 0));
+      expect(controller.currentIndex, 0);
+      expect(tester.takeException(), isNull);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.macOS}),
+  );
+
+  testWidgets(
     'wheel zoom preference preserves Ctrl zoom and continuous view modes',
     (tester) async {
       _mockHost(tester);
@@ -3231,6 +3367,142 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await _drain(tester);
     },
+  );
+
+  testWidgets(
+    'macOS native trackpad reports one scroll action and rotates only the canvas',
+    (tester) async {
+      _mockHost(tester);
+      const trackpadChannel = MethodChannel('shenview/macos_trackpad');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        trackpadChannel,
+        (call) async => call.method == 'ready' ? true : null,
+      );
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(trackpadChannel, null),
+      );
+      final root = Directory.systemTemp.createTempSync('mac-native-trackpad-');
+      addTearDown(() => _deleteFixture(root));
+      await _pumpArchiveHost(
+        tester,
+        _host(
+          _scrollFixture(root, false),
+          settings: const ViewerSettings(
+            showDirectoryPanel: false,
+            showThumbnails: true,
+            doublePageFirstAlone: false,
+          ),
+        ),
+      );
+      await _waitForSelectedImage(tester);
+      await _waitFor(
+        tester,
+        () =>
+            tester
+                .widget<ViewerBottomBar>(find.byType(ViewerBottomBar))
+                .nativeTrackpadNavigation ==
+            true,
+      );
+      final controller = _bar(tester)!.controller;
+      final viewport = find.byType(ZoomableViewport);
+      final thumbnails = find.byType(ViewerBottomBar);
+
+      Future<void> send(String method, Map<String, Object> arguments) async {
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          trackpadChannel.name,
+          const StandardMethodCodec().encodeMethodCall(
+            MethodCall(method, arguments),
+          ),
+          null,
+        );
+        await _drain(tester);
+      }
+
+      Offset centerOf(Finder finder) => tester.getCenter(finder);
+      await send('scrollSwipe', {
+        'x': centerOf(viewport).dx,
+        'y': centerOf(viewport).dy,
+        'dx': -140.0,
+        'dy': 3.0,
+        'trackpad': true,
+      });
+      expect(controller.currentIndex, 1);
+      await _waitForSelectedImage(tester);
+
+      await send('scrollSwipe', {
+        'x': centerOf(viewport).dx,
+        'y': centerOf(viewport).dy,
+        'dx': 3.0,
+        'dy': -140.0,
+        'trackpad': true,
+      });
+      expect(controller.currentIndex, 2);
+      await _waitForSelectedImage(tester);
+
+      for (var i = 0; i < 10; i++) {
+        await tester.sendEventToBinding(
+          PointerScrollEvent(
+            position: centerOf(viewport),
+            scrollDelta: const Offset(0, 24),
+          ),
+        );
+      }
+      expect(controller.currentIndex, 2);
+
+      final thumbnailCenter = centerOf(thumbnails);
+      final trackpad = await tester.createGesture(
+        kind: PointerDeviceKind.trackpad,
+      );
+      await trackpad.panZoomStart(thumbnailCenter);
+      await trackpad.panZoomUpdate(thumbnailCenter, pan: const Offset(0, -60));
+      await trackpad.panZoomEnd();
+      await _drain(tester);
+      expect(controller.currentIndex, 3);
+      await _waitForSelectedImage(tester);
+
+      final transform = tester.widget<ZoomableViewport>(viewport).controller;
+      tester.widget<ZoomableViewport>(viewport).commands!.setScale(1.5);
+      await _drain(tester);
+      await send('scrollSwipe', {
+        'x': centerOf(viewport).dx,
+        'y': centerOf(viewport).dy,
+        'dx': 2.0,
+        'dy': -140.0,
+        'trackpad': true,
+      });
+      expect(controller.currentIndex, 3);
+      expect(transform.value.getMaxScaleOnAxis(), greaterThan(1));
+
+      Finder rotation(int turns) => find.descendant(
+        of: viewport,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is RotatedBox && widget.quarterTurns == turns,
+        ),
+      );
+      await send('rotate', {
+        'x': centerOf(viewport).dx,
+        'y': centerOf(viewport).dy,
+        'turns': 1,
+      });
+      expect(rotation(1), findsWidgets);
+      await send('rotate', {
+        'x': centerOf(thumbnails).dx,
+        'y': centerOf(thumbnails).dy,
+        'turns': 1,
+      });
+      expect(rotation(1), findsWidgets);
+      await send('scrollSwipe', {
+        'x': centerOf(viewport).dx,
+        'y': centerOf(viewport).dy,
+        'dx': -100.0,
+        'dy': 2.0,
+        'trackpad': false,
+      });
+      expect(controller.currentIndex, 4);
+      expect(tester.takeException(), isNull);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.macOS}),
   );
 
   for (final archiveView in [false, true]) {

@@ -6,10 +6,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:vector_math/vector_math_64.dart';
 
+import 'macos_trackpad_gesture.dart';
+
 class ZoomableViewportCommands extends ChangeNotifier {
   double _pendingHorizontalDelta = 0;
   double _pendingVerticalDelta = 0;
-  double? _pendingScale;
+  ({double scale, Offset? focalPoint})? _pendingScale;
   bool _pendingReset = false;
   double? Function(double direction)? _horizontalDistance;
   double? Function(double direction)? _verticalDistance;
@@ -46,8 +48,8 @@ class ZoomableViewportCommands extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setScale(double scale) {
-    _pendingScale = scale;
+  void setScale(double scale, {Offset? focalPoint}) {
+    _pendingScale = (scale: scale, focalPoint: focalPoint);
     notifyListeners();
   }
 
@@ -74,7 +76,7 @@ class ZoomableViewportCommands extends ChangeNotifier {
     return delta;
   }
 
-  double? consumeScale() {
+  ({double scale, Offset? focalPoint})? consumeScale() {
     final scale = _pendingScale;
     _pendingScale = null;
     return scale;
@@ -109,6 +111,8 @@ class ZoomableViewport extends StatefulWidget {
     this.onInteractionUpdate,
     this.onInteractionEnd,
     this.onHorizontalSwipe,
+    this.onTrackpadSwipe,
+    this.onTrackpadRotate,
     this.initialTransform,
     this.resetTransform,
     super.key,
@@ -140,6 +144,8 @@ class ZoomableViewport extends StatefulWidget {
 
   /// One-finger touch only, at fit size: -1 for a rightward swipe, +1 leftward.
   final ValueChanged<int>? onHorizontalSwipe;
+  final ValueChanged<int>? onTrackpadSwipe;
+  final ValueChanged<int>? onTrackpadRotate;
   final Matrix4? initialTransform;
   final Matrix4? resetTransform;
 
@@ -167,6 +173,8 @@ class _ZoomableViewportState extends State<ZoomableViewport> {
   final _touchPointers = <int>{};
   bool _swipeEligible = false;
   Offset _swipeDelta = Offset.zero;
+  MacosTrackpadGesture? _trackpadGesture;
+  bool _trackpadSwipeEligible = false;
 
   @override
   void initState() {
@@ -196,6 +204,7 @@ class _ZoomableViewportState extends State<ZoomableViewport> {
         (widget.resetTransform != null &&
             widget.resetTransform != oldWidget.resetTransform)) {
       _swipeEligible = false;
+      _trackpadGesture = null;
       _stopInertia();
       _resetPending = true;
       _pendingOldContentSize = null;
@@ -233,8 +242,11 @@ class _ZoomableViewportState extends State<ZoomableViewport> {
       final current = widget.controller.value.getMaxScaleOnAxis();
       if (current > 0) {
         _zoomAt(
-          _viewportSize?.center(Offset.zero) ?? Offset.zero,
-          requestedScale / current,
+          requestedScale.focalPoint ??
+              _viewportSize?.center(Offset.zero) ??
+              Offset.zero,
+          requestedScale.scale / current,
+          useZoomCenterPreference: requestedScale.focalPoint == null,
         );
       }
     }
@@ -485,12 +497,16 @@ class _ZoomableViewportState extends State<ZoomableViewport> {
     );
   }
 
-  void _zoomAt(Offset focalPoint, double factor) {
+  void _zoomAt(
+    Offset focalPoint,
+    double factor, {
+    bool useZoomCenterPreference = true,
+  }) {
     if (_viewportSize == null) return;
     final matrix = widget.controller.value;
     final oldScale = matrix.getMaxScaleOnAxis();
     final nextScale = _clampScale(oldScale * factor);
-    final zoomPoint = widget.zoomAroundCenter
+    final zoomPoint = useZoomCenterPreference && widget.zoomAroundCenter
         ? _viewportSize!.center(Offset.zero)
         : focalPoint;
     final scene = _scenePoint(matrix, zoomPoint);
@@ -519,6 +535,12 @@ class _ZoomableViewportState extends State<ZoomableViewport> {
     final previousFocal = _lastFocalPoint;
     if (previousFocal == null) return;
     final scaleDelta = details.scale / _lastGestureScale;
+    _lastFocalPoint = details.localFocalPoint;
+    _lastGestureScale = details.scale;
+    if (widget.onTrackpadRotate != null &&
+        (_trackpadGesture?.isRotation ?? false)) {
+      return;
+    }
     _swipeDelta += details.localFocalPoint - previousFocal;
     if (details.pointerCount != 1 || (details.scale - 1).abs() > 0.001) {
       _swipeEligible = false;
@@ -531,8 +553,6 @@ class _ZoomableViewportState extends State<ZoomableViewport> {
       widget.controller.value.getMaxScaleOnAxis(),
       Offset(current.x, current.y) + (details.localFocalPoint - previousFocal),
     );
-    _lastFocalPoint = details.localFocalPoint;
-    _lastGestureScale = details.scale;
   }
 
   void _onScaleEnd(ScaleEndDetails details) {
@@ -553,7 +573,8 @@ class _ZoomableViewportState extends State<ZoomableViewport> {
     _swipeEligible = false;
     if (swipe) {
       widget.onHorizontalSwipe?.call(_swipeDelta.dx < 0 ? 1 : -1);
-    } else {
+    } else if (widget.onTrackpadRotate == null ||
+        !(_trackpadGesture?.isRotation ?? false)) {
       _startInertia(details.velocity.pixelsPerSecond);
     }
     widget.onInteractionEnd?.call();
@@ -584,6 +605,41 @@ class _ZoomableViewportState extends State<ZoomableViewport> {
     if (viewport == null) return false;
     return widget.contentSize.width * scale > viewport.width ||
         widget.contentSize.height * scale > viewport.height;
+  }
+
+  bool get _canSwipeTrackpad =>
+      widget.onTrackpadSwipe != null &&
+      widget.controller.value.getMaxScaleOnAxis() <= 1.01 &&
+      !_canPan;
+
+  void _trackpadStart(PointerPanZoomStartEvent event) {
+    if (widget.onTrackpadSwipe == null && widget.onTrackpadRotate == null) {
+      return;
+    }
+    _trackpadGesture = MacosTrackpadGesture(event.pointer);
+    _trackpadSwipeEligible = _canSwipeTrackpad;
+  }
+
+  void _trackpadUpdate(PointerPanZoomUpdateEvent event) {
+    final gesture = _trackpadGesture;
+    if (gesture?.pointer == event.pointer) gesture!.update(event);
+  }
+
+  void _trackpadEnd(PointerPanZoomEndEvent event) {
+    final gesture = _trackpadGesture;
+    if (gesture == null || gesture.pointer != event.pointer) return;
+    // Let the scale recognizer settle the original image before changing it.
+    scheduleMicrotask(() {
+      if (!mounted || !identical(gesture, _trackpadGesture)) return;
+      _trackpadGesture = null;
+      if (gesture.isRotation && gesture.rotation.abs() >= math.pi / 5) {
+        widget.onTrackpadRotate?.call(gesture.rotation.sign.toInt());
+        return;
+      }
+      if (!_trackpadSwipeEligible || !_canSwipeTrackpad) return;
+      final direction = gesture.swipeDirection(Axis.horizontal, threshold: 64);
+      if (direction != null) widget.onTrackpadSwipe?.call(direction);
+    });
   }
 
   Offset _panBy(Offset delta) {
@@ -684,8 +740,14 @@ class _ZoomableViewportState extends State<ZoomableViewport> {
               onPointerCancel: (event) {
                 _touchPointers.remove(event.pointer);
                 _swipeEligible = false;
+                if (_trackpadGesture?.pointer == event.pointer) {
+                  _trackpadGesture = null;
+                }
               },
               onPointerSignal: _onPointerSignal,
+              onPointerPanZoomStart: _trackpadStart,
+              onPointerPanZoomUpdate: _trackpadUpdate,
+              onPointerPanZoomEnd: _trackpadEnd,
               child: RawGestureDetector(
                 behavior: HitTestBehavior.opaque,
                 gestures: {
