@@ -195,7 +195,10 @@ jobs:
       - name: Run affected Flutter tests
         if: inputs.validation-mode == 'affected'
         run: |
-          mapfile -t tests < <(python3 - <<'PY'
+          tests=()
+          while IFS= read -r path; do
+            tests+=("$path")
+          done < <(python3 - <<'PY'
           import json
           from pathlib import Path
           for path in json.loads(Path('artifacts/ci/affected-plan.json').read_text())['flutter_tests']:
@@ -217,7 +220,10 @@ jobs:
       - name: Run affected macOS integration tests
         if: inputs.validation-mode == 'affected'
         run: |
-          mapfile -t tests < <(python3 - <<'PY'
+          tests=()
+          while IFS= read -r path; do
+            tests+=("$path")
+          done < <(python3 - <<'PY'
           import json
           from pathlib import Path
           for path in json.loads(Path('artifacts/ci/affected-plan.json').read_text())['integration_tests']:
