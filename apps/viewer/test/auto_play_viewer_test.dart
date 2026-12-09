@@ -18,6 +18,7 @@ import 'package:shen_view/src/presentation/animation_playback_bar.dart';
 import 'package:shen_view/src/presentation/auto_play_status.dart';
 import 'package:shen_view/src/presentation/comic_strip_viewport.dart';
 import 'package:shen_view/src/presentation/components/app_button.dart';
+import 'package:shen_view/src/presentation/resource_image.dart';
 import 'package:shen_view/src/presentation/theme/app_theme.dart';
 import 'package:shen_view/src/presentation/viewer_page.dart';
 import 'package:shen_view/src/presentation/zoomable_viewport.dart';
@@ -89,15 +90,17 @@ void main() {
           ),
         ),
       );
+      await _waitForSpread(tester, ['01.png', '02.png']);
       await _start(tester);
+      expect(_status(tester).position, '1 / 4');
       await _frames(tester, 6);
-      await _wait(tester, () => _status(tester).position == '3 / 4');
-      await _wait(
-        tester,
-        () => _status(tester).controller.remainingSeconds < 0.5,
-      );
+      await _waitForSpread(tester, ['03.png', '04.png']);
+      expect(_status(tester).position, '3 / 4');
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(_status(tester).controller.remainingSeconds, lessThan(0.5));
       await _frames(tester, 6);
-      await _wait(tester, () => _status(tester).position == '1 / 4');
+      await _waitForSpread(tester, ['01.png', '02.png']);
+      expect(_status(tester).position, '1 / 4');
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -584,15 +587,40 @@ Future<void> _wait(
   WidgetTester tester,
   bool Function() ready, {
   int attempts = 100,
+  Duration frameStep = const Duration(milliseconds: 10),
+  String? reason,
 }) async {
   for (var i = 0; i < attempts; i++) {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 15)),
     );
-    await tester.pump(const Duration(milliseconds: 10));
+    await tester.pump(frameStep);
     if (ready()) return;
   }
-  expect(ready(), isTrue);
+  expect(ready(), isTrue, reason: reason);
+}
+
+Future<void> _waitForSpread(WidgetTester tester, List<String> pageNames) async {
+  final canvas = find.byType(ZoomableViewport);
+  final decodedImage = find.byWidgetPredicate(
+    (widget) => widget is RawImage && widget.image != null,
+  );
+  final visiblePages = pageNames.map((name) {
+    final page = find.descendant(
+      of: canvas,
+      matching: find.byWidgetPredicate(
+        (widget) => widget is ResourceImage && widget.entry.name == name,
+      ),
+    );
+    return find.descendant(of: page, matching: decodedImage);
+  }).toList();
+  await _wait(
+    tester,
+    () => visiblePages.every(tester.any),
+    attempts: 400,
+    frameStep: Duration.zero,
+    reason: 'Expected both ${pageNames.join(' and ')} in the canvas.',
+  );
 }
 
 Future<void> _open(
