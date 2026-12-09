@@ -58,6 +58,7 @@ class AppInstanceCoordinator {
     required AppLaunchRequest request,
     Future<void> Function(int processId)? allowActivation,
     bool forceNewWindow = false,
+    bool reuseHiddenWindow = false,
   }) async {
     final root = Directory('${config.filePath}.instances');
     return ProcessFileLock.run(
@@ -67,7 +68,8 @@ class AppInstanceCoordinator {
         final settings = saved['settings'];
         final multi =
             settings is Map && settings['instanceMode'] == 'multiProcess';
-        if (!multi && !forceNewWindow) {
+        if (!forceNewWindow &&
+            (!multi || (reuseHiddenWindow && request.paths.length <= 1))) {
           final records = <File>[];
           await for (final entity in root.list(followLinks: false)) {
             if (entity is File && entity.path.endsWith('.json')) {
@@ -80,8 +82,10 @@ class AppInstanceCoordinator {
               if (await record.exists()) await record.delete();
               final marker = File('${record.path}.active');
               if (await marker.exists()) await marker.delete();
+              await _removeHiddenMarker(record);
               continue;
             }
+            if (multi && !await _hiddenMarker(record).exists()) continue;
             modified[record.path] = await record.lastModified();
           }
           records.removeWhere((record) => !modified.containsKey(record.path));
@@ -100,8 +104,16 @@ class AppInstanceCoordinator {
             final endpoint = Map<String, dynamic>.from(decoded);
             // A held lifetime lock means a live viewer. Connection failure or a
             // protocol mismatch must not unregister it and create a duplicate.
-            await allowActivation?.call(endpoint['pid'] as int);
-            await _forward(endpoint, request);
+            final marker = _hiddenMarker(record);
+            final reserve = reuseHiddenWindow && await marker.exists();
+            if (reserve) await marker.delete();
+            try {
+              await allowActivation?.call(endpoint['pid'] as int);
+              await _forward(endpoint, request);
+            } catch (_) {
+              if (reserve) await marker.create();
+              rethrow;
+            }
             return null;
           }
         }
@@ -286,6 +298,25 @@ class AppInstanceCoordinator {
     }
   }
 
+  static File _hiddenMarker(File record) => File('${record.path}.hidden');
+
+  static Future<void> _removeHiddenMarker(File record) async {
+    final marker = _hiddenMarker(record);
+    if (await marker.exists()) await marker.delete();
+  }
+
+  Future<void> setWindowHidden(bool hidden) => ProcessFileLock.run(
+    path_util.join(_record.parent.path, 'startup.lock'),
+    () async {
+      if (_closed) return;
+      if (hidden) {
+        await _hiddenMarker(_record).create();
+      } else {
+        await _removeHiddenMarker(_record);
+      }
+    },
+  );
+
   Future<void> close() => ProcessFileLock.run(
     path_util.join(_record.parent.path, 'startup.lock'),
     _closeUnlocked,
@@ -298,6 +329,7 @@ class AppInstanceCoordinator {
     await _server.close();
     try {
       if (await _record.exists()) await _record.delete();
+      await _removeHiddenMarker(_record);
     } on FileSystemException {
       /* Reaped on next launch. */
     }

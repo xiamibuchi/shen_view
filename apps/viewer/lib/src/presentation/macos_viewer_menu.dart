@@ -98,7 +98,7 @@ class MacViewerMenu extends StatelessWidget {
                         LogicalKeyboardKey.keyQ,
                         meta: true,
                       ),
-                      onSelected: () => channel.invokeMethod<void>('close'),
+                      onSelected: () => channel.invokeMethod<void>('quit'),
                     ),
                   ],
                 ),

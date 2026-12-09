@@ -94,6 +94,35 @@ void main() {
     expect(received, hasLength(7));
   });
 
+  test('multi-process launches reserve one hidden window for reuse', () async {
+    await config.write({
+      'settings': {'instanceMode': 'multiProcess'},
+    });
+    final hidden = (await start())!;
+    final visible = (await start())!;
+    await hidden.setWindowHidden(true);
+    final received = <AppLaunchRequest>[];
+    hidden.attach(received.add);
+    visible.attach((_) => fail('A visible window must keep its own session'));
+
+    final path = paths.join(root.path, 'image.png');
+    Future<AppInstanceCoordinator?> reopen({bool newWindow = false}) async {
+      final instance = await AppInstanceCoordinator.start(
+        config: config,
+        request: AppLaunchRequest(paths: [path]),
+        forceNewWindow: newWindow,
+        reuseHiddenWindow: true,
+      );
+      if (instance != null) instances.add(instance);
+      return instance;
+    }
+
+    expect(await reopen(newWindow: true), isNotNull);
+    final simultaneous = await Future.wait([reopen(), reopen()]);
+    expect(simultaneous.whereType<AppInstanceCoordinator>(), hasLength(1));
+    expect(received.single.paths, [path]);
+  });
+
   test(
     'explicit new windows bypass reuse without changing the saved mode',
     () async {

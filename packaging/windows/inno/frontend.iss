@@ -833,7 +833,7 @@ begin
       if Handles[I] = 0 then exit;
     end;
     for I := 0 to GetArrayLength(ApplicationWindows)-1 do
-      RequestApplicationClose(ApplicationWindows[I],$10,0,0);
+      RequestApplicationExit(ApplicationWindows[I]);
     for Attempt := 0 to 99 do begin
       Exited := True;
       for I := 0 to GetArrayLength(Handles)-1 do
@@ -845,7 +845,7 @@ begin
     for I := 0 to GetArrayLength(Handles)-1 do
       if Handles[I] <> 0 then CloseApplicationHandle(Handles[I]);
   end;
-  Failure := Tr('应用尚未退出，请完成应用中的提示并关闭窗口后重试。','The app has not exited. Finish any prompts and close its windows, then retry.');
+  Failure := Tr('应用尚未退出，请完成应用中的提示并退出应用后重试。','The app has not exited. Finish any prompts and quit the app, then retry.');
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;

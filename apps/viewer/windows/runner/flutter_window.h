@@ -8,6 +8,7 @@
 
 #include <memory>
 #include <imm.h>
+#include <shellapi.h>
 
 #include "win32_window.h"
 #include "native_image_decoder.h"
@@ -32,6 +33,8 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  void UpdateTrayIcon(bool visible);
+  void ShowTrayMenu(HWND window);
   void SetTextInputEnabled(bool enabled);
   void EnforceTextInputPolicy();
   void EnforceTextInputPolicy(HWND window);
@@ -40,6 +43,12 @@ class FlutterWindow : public Win32Window {
   bool text_input_enabled_ = false;
   bool updating_ime_ = false;
   bool resources_destroyed_ = false;
+  bool retain_window_on_close_ = false;
+  bool tray_requested_ = false;
+  bool tray_chinese_ = false;
+  UINT taskbar_created_message_ = 0;
+  UINT quit_message_ = 0;
+  NOTIFYICONDATAW tray_icon_{};
   HIMC window_ime_context_ = nullptr;
   HIMC view_ime_context_ = nullptr;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> text_input_;
@@ -57,6 +66,7 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<NativeExternalOpen> native_external_open_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> system_resources_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> app_instance_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> window_residency_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> material_effects_;
 };
 

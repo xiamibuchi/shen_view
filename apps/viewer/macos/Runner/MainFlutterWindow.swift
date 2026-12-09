@@ -497,9 +497,12 @@ private final class NativeHdrView: NSView {
 private final class NativeHdrDisplay {
   private weak var controller: FlutterViewController?
   private let channel: FlutterMethodChannel
-  private let device: MTLDevice?
-  private let queue: MTLCommandQueue?
-  private let context: CIContext?
+  private lazy var device = MTLCreateSystemDefaultDevice()
+  private lazy var queue = device?.makeCommandQueue()
+  private lazy var context = device.map { CIContext(mtlDevice: $0, options: [
+    .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!,
+    .workingFormat: CIFormat.RGBAh, .cacheIntermediates: false,
+  ]) }
   private let colorSpace = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
   private var frames: [Int: Frame] = [:]
   private var output = "SDR"
@@ -513,13 +516,6 @@ private final class NativeHdrDisplay {
 
   init(controller: FlutterViewController) {
     self.controller = controller
-    let metalDevice = MTLCreateSystemDefaultDevice()
-    device = metalDevice
-    queue = metalDevice?.makeCommandQueue()
-    context = metalDevice.map { CIContext(mtlDevice: $0, options: [
-      .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!,
-      .workingFormat: CIFormat.RGBAh, .cacheIntermediates: false,
-    ]) }
     channel = FlutterMethodChannel(name: "shenview/hdr_display",
                                    binaryMessenger: controller.engine.binaryMessenger)
     channel.setMethodCallHandler { [weak self] call, result in
@@ -567,7 +563,7 @@ private final class NativeHdrDisplay {
   private func capabilities() -> [String: Any] {
     let screen = controller?.view.window?.screen
     let headroom = screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1
-    let available = device != nil && queue != nil && context != nil && headroom > 1
+    let available = headroom > 1 && queue != nil
     let nextOutput = available
       ? "EDR-\(screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] ?? 0)" : "SDR"
     if nextOutput != output {

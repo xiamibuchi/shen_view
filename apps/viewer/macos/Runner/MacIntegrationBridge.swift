@@ -32,6 +32,9 @@ final class MacIntegrationBridge: NSObject, NSSharingServicePickerDelegate, NSSh
       case "close":
         self.controller?.view.window?.performClose(nil)
         result(nil)
+      case "quit":
+        result(nil)
+        NSApp.terminate(nil)
       case "associations":
         // An explicit settings query also repairs a removed LaunchServices
         // record. Normal launches only request a non-forced background update.

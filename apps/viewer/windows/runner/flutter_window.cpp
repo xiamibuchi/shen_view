@@ -4,13 +4,20 @@
 #include <filesystem>
 #include <flutter/standard_method_codec.h>
 #include <commctrl.h>
+#include <strsafe.h>
 
 #pragma comment(lib, "imm32.lib")
 #pragma comment(lib, "comctl32.lib")
 
 #include "flutter/generated_plugin_registrant.h"
+#include "resource.h"
 extern "C" __declspec(dllimport) void ShenViewShutdownWebView();
 
+namespace {
+constexpr UINT kTrayMessage = WM_APP + 24;
+constexpr int kTrayOpen = 1;
+constexpr int kTrayQuit = 2;
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -74,6 +81,37 @@ bool FlutterWindow::OnCreate() {
     if (process_id != nullptr && *process_id > 0) {
       // Transfer the shell's foreground right specifically to the viewer.
       AllowSetForegroundWindow(static_cast<DWORD>(*process_id));
+    }
+    result->Success();
+  });
+  taskbar_created_message_ = RegisterWindowMessageW(L"TaskbarCreated");
+  quit_message_ = RegisterWindowMessageW(L"ShenView.Quit");
+  if (quit_message_) {
+    SetPropW(GetHandle(), L"ShenView.SupportsQuit",
+             reinterpret_cast<HANDLE>(static_cast<INT_PTR>(1)));
+  }
+  tray_icon_.cbSize = sizeof(tray_icon_);
+  tray_icon_.hWnd = GetHandle();
+  tray_icon_.uID = 1;
+  tray_icon_.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
+  tray_icon_.uCallbackMessage = kTrayMessage;
+  tray_icon_.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP_ICON));
+  StringCchCopyW(tray_icon_.szTip, ARRAYSIZE(tray_icon_.szTip), L"ShenView");
+  window_residency_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "shenview/window_residency",
+      &flutter::StandardMethodCodec::GetInstance());
+  window_residency_->SetMethodCallHandler([this](const auto& call, auto result) {
+    if (call.method_name() == "enable") {
+      retain_window_on_close_ = true;
+    } else if (call.method_name() == "showTray") {
+      const auto* chinese = call.arguments() ? std::get_if<bool>(call.arguments()) : nullptr;
+      tray_chinese_ = chinese && *chinese;
+      UpdateTrayIcon(true);
+    } else if (call.method_name() == "hideTray") {
+      UpdateTrayIcon(false);
+    } else {
+      result->NotImplemented();
+      return;
     }
     result->Success();
   });
@@ -175,6 +213,8 @@ bool FlutterWindow::OnCreate() {
 void FlutterWindow::OnDestroy() {
   if (!flutter_controller_ || resources_destroyed_) return;
   resources_destroyed_ = true;
+  UpdateTrayIcon(false);
+  window_residency_.reset();
   // The dispatcher must drain before engine teardown, while callbacks are valid.
   ShenViewShutdownWebView();
   native_external_open_.reset();
@@ -198,6 +238,38 @@ void FlutterWindow::OnDestroy() {
   flutter_controller_.reset();
 
   Win32Window::OnDestroy();
+}
+
+void FlutterWindow::UpdateTrayIcon(bool visible) {
+  if (tray_requested_ == visible) return;
+  tray_requested_ = visible;
+  if (!visible) {
+    Shell_NotifyIconW(NIM_DELETE, &tray_icon_);
+  } else if (Shell_NotifyIconW(NIM_ADD, &tray_icon_)) {
+    tray_icon_.uVersion = NOTIFYICON_VERSION_4;
+    Shell_NotifyIconW(NIM_SETVERSION, &tray_icon_);
+  }
+}
+
+void FlutterWindow::ShowTrayMenu(HWND window) {
+  HMENU menu = CreatePopupMenu();
+  if (!menu) return;
+  AppendMenuW(menu, MF_STRING, kTrayOpen,
+              tray_chinese_ ? L"\u6253\u5F00 ShenView" : L"Open ShenView");
+  AppendMenuW(menu, MF_STRING, kTrayQuit,
+              tray_chinese_ ? L"\u9000\u51FA ShenView" : L"Quit ShenView");
+  SetMenuDefaultItem(menu, kTrayOpen, FALSE);
+  POINT point{};
+  GetCursorPos(&point);
+  SetForegroundWindow(window);
+  const auto command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                                      point.x, point.y, 0, window, nullptr);
+  DestroyMenu(menu);
+  // Explorer needs a queued message to dismiss the notification-area menu.
+  PostMessageW(window, WM_NULL, 0, 0);
+  if (!window_residency_ || !tray_requested_) return;
+  if (command == kTrayOpen) window_residency_->InvokeMethod("reopen", nullptr);
+  if (command == kTrayQuit) window_residency_->InvokeMethod("quit", nullptr);
 }
 
 void FlutterWindow::SetTextInputEnabled(bool enabled) {
@@ -280,6 +352,37 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               LPARAM const lparam) noexcept {
   if (resources_destroyed_) {
     return Win32Window::MessageHandler(hwnd, message, wparam, lparam);
+  }
+  if (window_residency_) {
+    // Flutter ordinarily treats WM_CLOSE on the last window as an exit request.
+    if (message == WM_CLOSE && retain_window_on_close_) {
+      window_residency_->InvokeMethod("close", nullptr);
+      return 0;
+    }
+    if (quit_message_ && message == quit_message_) {
+      if (retain_window_on_close_) {
+        window_residency_->InvokeMethod("quit", nullptr);
+      } else {
+        PostMessageW(hwnd, WM_CLOSE, 0, 0);
+      }
+      return 0;
+    }
+    if (taskbar_created_message_ && message == taskbar_created_message_ && tray_requested_) {
+      tray_requested_ = false;
+      UpdateTrayIcon(true);
+    }
+    if (message == kTrayMessage && tray_requested_) {
+      switch (LOWORD(lparam)) {
+        case NIN_SELECT:
+        case NIN_KEYSELECT:
+          window_residency_->InvokeMethod("reopen", nullptr);
+          break;
+        case WM_CONTEXTMENU:
+          ShowTrayMenu(hwnd);
+          break;
+      }
+      return 0;
+    }
   }
   if (native_external_open_ && native_external_open_->HandleMessage(message)) {
     return 0;

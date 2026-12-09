@@ -24,7 +24,7 @@ import 'support/viewer_test_workspace.dart';
 
 void main() {
   testWidgets(
-    'the target renders and keeps user zoom when directory navigation arrives',
+    'shows the window before decoding and keeps zoom when the strip requests the scan',
     (tester) async {
       final root = Directory.systemTemp.createTempSync('target-widget-');
       final config = SettledConfigStore(
@@ -45,6 +45,11 @@ void main() {
         ),
       );
       final index = DelayedIndex();
+      final pixels = find.byWidgetPredicate(
+        (widget) => widget is RawImage && widget.image != null,
+      );
+      var revealed = 0;
+      var revealedWithPixels = false;
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       const channel = MethodChannel('window_manager');
@@ -68,6 +73,10 @@ void main() {
           supportedLocales: AppLocalizations.supportedLocales,
           home: ViewerPage(
             initialPath: paths.join(root.path, '.', '2.png'),
+            onStartupReady: () {
+              revealed++;
+              revealedWithPixels = pixels.evaluate().isNotEmpty;
+            },
             archiveService: ArchiveService(
               cachePolicy: ArchiveCachePolicy(
                 directory: Directory(paths.join(root.path, 'cache')),
@@ -77,7 +86,7 @@ void main() {
             configStore: config,
             initialSettings: const ViewerSettings(
               openRecentOnNewWindow: false,
-              showThumbnails: true,
+              showThumbnails: false,
               showDirectoryPanel: false,
               watchFolderChanges: false,
               recentOpenEnabled: false,
@@ -88,15 +97,15 @@ void main() {
       await _until(
         tester,
         () =>
-            find
-                .byWidgetPredicate(
-                  (widget) => widget is RawImage && widget.image != null,
-                )
-                .evaluate()
-                .isNotEmpty &&
+            revealed == 1 &&
+            pixels.evaluate().isNotEmpty &&
             find.byType(ZoomableViewport).evaluate().isNotEmpty,
       );
-      expect(index.calls, hasLength(1));
+      expect(revealedWithPixels, isFalse);
+      expect(index.calls, isEmpty);
+      expect(find.byType(ViewerBottomBar, skipOffstage: false), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('navigation.thumbnails')));
+      await _until(tester, () => index.calls.length == 1);
       final controller = tester
           .widget<ViewerBottomBar>(find.byType(ViewerBottomBar))
           .controller;
@@ -144,7 +153,7 @@ Future<void> _until(WidgetTester tester, bool Function() condition) async {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 10)),
     );
-    await tester.pump(const Duration(milliseconds: 20));
+    await tester.pump();
   }
   expect(condition(), isTrue);
 }

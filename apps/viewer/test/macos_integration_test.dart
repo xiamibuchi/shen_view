@@ -486,14 +486,12 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-  testWidgets('close and quit use the persistence-aware window close path', (
-    tester,
-  ) async {
+  testWidgets('close and quit use separate native actions', (tester) async {
     await pumpMenu(tester);
     menuItem(tester, 'Close Window').onSelected!();
     menuItem(tester, 'Quit ShenView').onSelected!();
     await tester.pump();
-    expect(calls.map((call) => call.method), ['close', 'close']);
+    expect(calls.map((call) => call.method), ['close', 'quit']);
     await tester.pumpWidget(const SizedBox());
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 }
