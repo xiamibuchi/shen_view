@@ -12,6 +12,9 @@ on:
       artifact-name:
         type: string
         required: true
+      package-dmg:
+        type: boolean
+        default: false
       static-checked:
         type: boolean
         default: false
@@ -244,17 +247,31 @@ jobs:
               flutter test -d macos --no-pub "$test" --dart-define=NATIVE_DECODER_FIXTURES="$fixtures" --dart-define=SVG_FIXTURES="$svg_fixtures"
             fi
           done
-      - name: Package and verify app ZIP
+      - name: Package and verify community preview DMG
+        if: inputs.package-dmg
         run: |
           bash tool/ci/package_macos.sh 2>&1 | tee artifacts/ci/package.log
-      - name: Upload app ZIP and build records
+      - name: Verify community preview install lifecycle
+        if: inputs.package-dmg
+        run: |
+          bash tool/check/macos_dmg_smoke.sh 2>&1 | tee artifacts/ci/dmg-smoke.log
+      - name: Upload community preview DMG and build records
+        if: inputs.package-dmg
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ inputs.artifact-name }}
           path: |
-            artifacts/releases/**/macos-arm64/zip-ci/*.zip
-            artifacts/releases/**/macos-arm64/zip-ci/SHA256SUMS.txt
-            artifacts/releases/**/macos-arm64/zip-ci/release.json
+            artifacts/releases/**/macos-arm64/community-preview/*.dmg
+            artifacts/releases/**/macos-arm64/community-preview/FIRST-OPEN.txt
+            artifacts/releases/**/macos-arm64/community-preview/SHA256SUMS.txt
+            artifacts/releases/**/macos-arm64/community-preview/release.json
+            artifacts/releases/**/macos-arm64/community-preview/signing.txt
+            artifacts/releases/**/macos-arm64/community-preview/entitlements.plist
+            artifacts/releases/**/macos-arm64/community-preview/dmg-verify.txt
+            artifacts/releases/**/macos-arm64/community-preview/bundle-compare.json
+            artifacts/releases/**/macos-arm64/community-preview/licenses-compare.json
+            artifacts/releases/**/macos-arm64/community-preview/channel-templates/homebrew/*
+            artifacts/check/macos-dmg-smoke/receipt.json
           if-no-files-found: error
           compression-level: 0
           retention-days: 14

@@ -37,7 +37,10 @@ Windows 完整分发继续运行 tool/build/package_windows_codecs.ps1；它将�
 放到 Release/codecs。HDR CMake 同时收集 libaom 的 LICENSE 和 PATENTS。
 macOS 的 archive/SVG/AVIF/FFmpeg/ImageMagick 构建脚本将许可放在
 Contents/Resources/codecs/licenses；动态库和解码模块在 Contents/MacOS/codecs。
+DMG 根目录另有 Licenses/，包含项目 LICENSE、解压后的 Flutter NOTICES 和
+codecs/licenses 快照，安装前即可查看。
 新增原生组件时，必须在对应构建流程收集实际分发版本的许可；列表会随目录内容更新。
 
-公开发布时另提供与实际应用 ZIP 绑定的[对应源码索引和固定链接](source-delivery.md)，包括上游覆盖代码、
-修改与构建资料。源码锁按二进制哈希匹配；更新依赖时同时更新，不能仅提供上游主页或本地相对路径。
+公开发布时另提供与最终应用包绑定的对应源码索引和固定链接，包括上游覆盖代码、修改与构建资料。
+Windows 的具体入口见[源码与下载说明](source-delivery.md)；macOS 目前记录构建提交和 DMG 内许可快照。
+源码锁按二进制哈希匹配；更新依赖时同时更新，不能仅提供上游主页或本地相对路径。

@@ -81,7 +81,9 @@ powershell -ExecutionPolicy Bypass -File tool/release/package_windows_sources.ps
 更改源码归档时创建新的 SDK 或集中源码版本；不覆盖旧版本附件。
 
 release 分支合入 main 后，Release 流程生成源码索引和许可快照并创建未签名预发布草稿；日常 PR 不下载这些大归档。
-应用 Release 共 6 个附件：应用 ZIP、SHA256SUMS.txt、release.json、版本 notices.zip、SOURCES.json、SOURCES-SHA256SUMS.txt。
+Windows 平台共 6 个附件：应用 ZIP、SHA256SUMS.txt、release.json、版本 notices.zip、SOURCES.json、
+SOURCES-SHA256SUMS.txt。同一 Release 另有 macOS community preview 的 DMG、FIRST-OPEN.txt、
+平台 SHA256SUMS/release.json 及签名与 DMG 校验记录；macOS 公证发行版不在这条源码交付流水线。
 草稿保留固定源码链接及重建说明；仍需检查验收结果、已知限制与附件完整性，再人工公开。
 渠道模板如以后启用，应引用固定版本的 /releases/download/v版本/文件名，使用最终附件哈希，不能指向可变的 latest 下载。
 

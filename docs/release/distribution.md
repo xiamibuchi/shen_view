@@ -2,7 +2,10 @@
 
 Windows x64 已接入 Inno Setup 7 EXE、MSIX、ZIP、WinGet 和 Scoop。最低系统版本声明为
 Windows 10 2004（10.0.19041）；便携包已完成该系统的干净虚拟机验收，正式安装器另行验收。
-macOS 的 DMG、Homebrew Cask 保留在后续范围，尚未实现；不生成 MSI。
+macOS 的社区预览 DMG、首次打开方式、签名、公证和 Homebrew Cask 条件见
+[macOS 分发](macos-distribution.md)；不生成 MSI。
+Release 草稿同时上传 Windows 便携包和 macOS community preview DMG；macOS 签名/公证版
+仍需 Developer ID 手动生成。
 
 EXE 与独立[验证包入口](../../packaging/windows/inno/README.md)共用 Inno 源码。
 0.1.0 预览版采用 Apache-2.0，通过 GitHub Releases 分发未签名 Windows 便携 ZIP；官网和包管理器渠道后续再做。
@@ -129,7 +132,8 @@ MSIX 专项验证需要系统已开启开发者模式，不修改系统策略或
 发布前仍需干净 Windows 的最低版本、只读目录、磁盘不足、取消与失败恢复、多文件交付、
 WebView2 缺失、离线格式覆盖及签名信誉验收。可信签名 MSIX 的安装/升级/卸载、真实
 WinGet/Scoop 下载与升级流程须在正式元数据和证书就绪后执行，结构验证不能替代实机安装。
-macOS 另验签名、公证、Gatekeeper、DMG、Applications 安装、文件授权及 helper 架构。
+macOS 的社区预览首次打开、DMG、签名、公证、Gatekeeper、Applications 安装、
+文件授权及 helper 架构见 [macOS 分发](macos-distribution.md)。
 
 源定义见 packaging/windows/、packaging/channels/；入口为 tool/release/package_windows.ps1。
 维护说明见 [开源许可](open-source-licenses.md)、[归档许可](archive-licensing.md)、

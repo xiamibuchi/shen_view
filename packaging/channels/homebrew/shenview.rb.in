@@ -1,0 +1,29 @@
+cask "shenview" do
+  version "@VERSION@"
+  sha256 "@SHA256@"
+
+  url "https://github.com/xiamibuchi/shen_view/releases/download/v@TAG_VERSION@/ShenView-@RELEASE_VERSION@-macos-arm64.dmg"
+  name "ShenView"
+  desc "Desktop image viewer for local pictures, folders and comics"
+  homepage "https://github.com/xiamibuchi/shen_view"
+
+  depends_on macos: ">= :sequoia"
+  depends_on arch: :arm64
+
+  app "ShenView.app"
+
+  uninstall quit: "app.shenview.desktop"
+
+  zap trash: [
+    "~/Library/Application Support/ShenView",
+    "~/Library/Application Scripts/app.shenview.desktop",
+    "~/Library/Caches/ShenView",
+    "~/Library/Caches/app.shenview.desktop",
+    "~/Library/Containers/app.shenview.desktop",
+    "~/Library/HTTPStorages/app.shenview.desktop",
+    "~/Library/HTTPStorages/app.shenview.desktop.binarycookies",
+    "~/Library/Preferences/app.shenview.desktop.plist",
+    "~/Library/Saved Application State/app.shenview.desktop.savedState",
+    "~/Library/WebKit/app.shenview.desktop",
+  ]
+end

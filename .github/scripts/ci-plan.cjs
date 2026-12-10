@@ -14,7 +14,9 @@ function planChecks(files) {
         file.startsWith('apps/viewer/macos/') ||
         /^native\/[^/]+\/macos\.[^/]+$/.test(file) ||
         /^tool\/build\/(?:build_(?:ffmpeg|hdr_codecs)_macos\.sh|bundle_macos_codecs\.(?:sh|py)|macos_native_cache\.py)$/.test(file) ||
-        /^tool\/(?:ci\/package_macos\.sh|check\/macos_metal_smoke\.swift|check\/macos_native_cache_test\.py)$/.test(file)) {
+        /^tool\/(?:ci\/package_macos\.sh|release\/(?:package_macos\.sh|compare_macos_trees\.py)|check\/macos_[^/]+\.(?:sh|swift|py))$/.test(file) ||
+        file.startsWith('packaging/macos/') ||
+        file.startsWith('packaging/channels/homebrew/')) {
       plan.macos_required = true;
     } else if (file.startsWith('apps/viewer/integration_test/windows_') ||
         file.startsWith('apps/viewer/windows/') ||

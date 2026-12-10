@@ -86,6 +86,7 @@ python3 tool/check/affected_ci.py --base origin/release/0.2.0 --head HEAD --plat
 | 界面与 IME | test/style_review_test.dart、test/settings_page_test.dart、integration_test/settings_ime_test.dart |
 | macOS 系统集成 | test/macos_integration_test.dart、test/system_share_service_test.dart、integration_test/macos_system_integration_test.dart、integration_test/macos_vulkan_runtime_test.dart |
 | macOS 看图功能验收 | integration_test/macos_viewer_acceptance_test.dart：真实应用的主题/窗口尺寸、目录/CBZ 翻页与缩放、WKWebView 复杂 SVG、相机 RAW；[本机验收记录](macos-functional-acceptance-20261205.md) |
+| macOS DMG 安装/卸载 | tool/check/macos_dmg_smoke.sh；[本机干净应用状态验收](macos-clean-install-acceptance-20261210.md) |
 | 设置生效 | test/borderless_viewer_test.dart、test/animation_viewer_test.dart；integration_test/macos_settings_acceptance_test.dart 手动验证原生置顶、语言/主题、排序、文件监听和配置重载；[设置核对记录](settings-audit-20261209.md) |
 
 macOS 文档类型声明与支持格式保持一致，修改格式清单后在 `apps/viewer/` 执行
@@ -101,6 +102,8 @@ flutter test integration_test/macos_system_integration_test.dart -d macos --dart
 
 该测试查询候选与分享服务并验证输入框右键菜单，不修改默认应用或发送文件。
 集成测试会用测试入口构建应用；供日常体验前需重新执行 `flutter build macos --debug`。
+DMG 打包后运行 `bash tool/check/macos_dmg_smoke.sh`；community-preview 会校验
+`FIRST-OPEN.txt`，加 `--launch` 需要已登录的桌面会话。
 
 完整 Windows 集成测试从仓库根运行 tool/check/windows_integration.ps1。
 入口会传入真实样本目录，并使用下方原生测试构建出的 RAW 追踪代理；需先准备 HDR helper。
