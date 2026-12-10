@@ -54,6 +54,7 @@ void main() {
         ),
       );
       await windowManager.setSize(const Size(1264, 800));
+      // Live integration tests only pump frames after the desktop window is visible.
       await windowManager.show();
       await open('recent');
       await until(

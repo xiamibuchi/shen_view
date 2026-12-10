@@ -20,6 +20,7 @@ void main() {
     (tester) async {
       await windowManager.ensureInitialized();
       await windowManager.setSize(const Size(1264, 800));
+      // Live integration tests only pump frames after the desktop window is visible.
       await windowManager.show();
       await windowManager.focus();
       const service = FileAssociationService();

@@ -18,6 +18,7 @@ void main() {
     tester,
   ) async {
     await windowManager.ensureInitialized();
+    // Live integration tests only pump frames after the desktop window is visible.
     await windowManager.show();
     await tester.pumpWidget(const SizedBox());
     const fixtures = String.fromEnvironment('NATIVE_DECODER_FIXTURES');
