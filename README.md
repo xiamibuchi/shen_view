@@ -17,13 +17,15 @@ ShenView is a desktop image viewer for local pictures, folders and comics. Brows
 
 ## Availability
 
-ShenView is in development. Official downloads are not yet available; see [development setup](docs/development/getting-started.md) to build from source.
+ShenView is in development. Signed and notarized downloads are not yet available; Windows preview builds, macOS community preview DMGs and source builds are the current options. macOS community previews are ad-hoc signed and may require a one-time manual approval on first launch.
 
 | Platform | Status |
 | --- | --- |
 | Windows | Windows 10 version 2004 or later, x64. |
-| macOS | macOS 15 or later on Apple silicon (arm64); in development. Intel Macs are not supported. |
+| macOS | macOS 15 or later on Apple silicon (arm64). Community preview DMG (ad-hoc signed, manual first-open approval); signed/notarized release when available. Intel Macs are not supported. |
 | Linux | Not currently supported. |
+
+macOS community preview first-open steps are in [macOS distribution](docs/release/macos-distribution.md).
 
 ## Documentation
 

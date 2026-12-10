@@ -72,8 +72,11 @@ README.md、docs/ 下普通 Markdown 说明不运行平台构建；macOS、Windo
 - macOS 使用 macos-15（arm64）、Flutter 3.47.9 和 Xcode 构建 arm64 Release。Homebrew 提供构建依赖，
   FFmpeg/FFprobe 从锁定源码编译；构建记录保存 Xcode、CMake 和 Homebrew 包版本。
   使用包内 FFmpeg、FFprobe、ImageMagick、resvg 执行平台/真实解码测试和照片媒体、查看器实机集成测试。
-- macOS CI 用 ditto 生成保留应用签名和符号链接的 ZIP，解压后复核签名、最低系统版本、
-  arm64 架构及组件清单哈希。ZIP 和 SHA256SUMS.txt 保留 14 天，属于 ad-hoc 签名测试包。
+- macOS PR 检查运行测试，不生成 DMG；测试所需的 Release 应用和原生组件仍会构建。
+  Release 草稿调用同一工作流并设置 `package-dmg=true`，
+  生成 community-preview DMG，挂载复核签名、最低系统版本、arm64 架构、组件清单、许可和
+  FIRST-OPEN.txt；DMG、FIRST-OPEN.txt 和校验记录随 Release 草稿上传，完整回执保留在
+  CI artifact。
 - PR checks 始终汇总 Quick、Common tests、Windows 和 macOS，所需任务失败、取消或意外跳过
   均不能合并；仅允许计划明确不需要的任务跳过。
   缺少计划输出也会失败，hook 兼容回归必须同时覆盖 Windows 和 macOS。
@@ -122,8 +125,10 @@ powershell -ExecutionPolicy Bypass -File tool/ci/windows.ps1
 powershell -ExecutionPolicy Bypass -File tool/release/package_windows_portable.ps1
 ~~~
 
-macOS Release 构建后从仓库根目录运行 `bash tool/ci/package_macos.sh`，
-产物位于 `artifacts/releases/<版本.构建号>/macos-arm64/zip-ci/`。
+Release 草稿会自动执行 macOS 打包；本地复验从仓库根目录运行 `bash tool/ci/package_macos.sh`，
+产物位于 `artifacts/releases/<版本.构建号>/macos-arm64/community-preview/`，包含 DMG、
+`FIRST-OPEN.txt` 和校验记录；本地完整入口为 `bash tool/release/package_macos.sh`，
+签名与公证条件见 [macOS 分发](../release/macos-distribution.md)。
 
 独立便携入口复用完整打包脚本的载荷准备逻辑，但不生成 Inno、MSIX 或渠道清单，
 不需要安装器编译器、MSIX 工具或证书。首次执行仍需要开发入门列出的构建工具。
@@ -136,12 +141,15 @@ PR 工作流，-AffectedPlan 按改动关联的测试和组件执行验证。
 
 ## Release 草稿
 
-release 分支的发布 PR 合入 main 后，Draft Windows release 对 merge_commit_sha 重新执行
-同一套检查和打包。它不复用 PR artifact，也不因关闭未合并的 PR 而发包。
+release 分支的发布 PR 合入 main 后，Draft Windows and macOS release 对 merge_commit_sha
+重新执行同一套检查和打包。它不复用 PR artifact，也不因关闭未合并的 PR 而发包。
 创建草稿的 job 才有 contents: write，检查构建 job 保持只读权限。
 
-草稿固定目标 SHA，附便携 ZIP、SHA256SUMS.txt、release.json、许可快照、SOURCES.json 和索引校验文件，
-标记为 unsigned preview。ShenView 源码链接准确提交，SDK 与第三方源码复用本仓库已公开的固定源码 Release。
+草稿固定目标 SHA，同时附 Windows 便携 ZIP 和 macOS community preview DMG。Windows 侧包括
+SHA256SUMS.txt、release.json、许可快照、SOURCES.json 和索引校验文件；macOS 侧包括
+FIRST-OPEN.txt、带平台前缀的 SHA256SUMS/release.json、签名与 DMG 校验记录。
+Windows 包标记为 unsigned preview，macOS 包标记为 ad-hoc 社区预览。
+ShenView 源码链接准确提交，SDK 与第三方源码复用本仓库已公开的固定源码 Release。
 发布流程下载并核对远程源码哈希、归档及版本对应关系，上传前再核对源码提交和远程附件摘要，不重复上传大源码包。
 不自动公开、不自动将构建号提交回仓库，不借助工作流创建的 tag 触发第二个工作流。
 同一 SHA 的草稿可重跑更新；未打 Tag 的草稿可推进到当前 main 的后续合并提交，必须由 GitHub 比较确认祖先关系。
@@ -152,7 +160,8 @@ release 分支的发布 PR 合入 main 后，Draft Windows release 对 merge_com
 GitHub 自动源码 ZIP 和便携 ZIP 均不能替代完整第三方源码交付；独立 sources job 仅在发布构建后
 收集并验证固定源码归档，不加入每次 PR 的下载。缺失、损坏、失效链接或不匹配包哈希的索引会阻止创建草稿。
 下载和未签名发布说明见[源码与下载](../release/source-delivery.md)。
-验收未完成时保留草稿；签名、Inno/MSIX/macOS 分发不在这条便携流水线范围。
+验收未完成时保留草稿；Windows 签名安装器/MSIX 和 macOS 签名公证发行版不在自动草稿范围，
+macOS community preview 随草稿上传。
 首次将流水线合入版本分支不会创建 Release，只有其后向 main 合并发布 PR 才触发。
 
 ## 版本

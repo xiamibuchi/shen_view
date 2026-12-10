@@ -85,7 +85,8 @@ Homebrew 的 `ffmpeg-full`。应用构建使用
 最低 macOS 版本；依赖不覆盖目标平台时构建失败。
 构建约束见 [FFmpeg 播放组件](../../third_party/ffmpeg/README.md)。
 
-macOS 完整功能与打包验收仍在进行。
+DMG 社区预览、首次打开、签名和公证流程见 [macOS 分发](../release/macos-distribution.md)；
+完整功能与干净设备验收仍在进行。
 
 ### 编辑器
 
