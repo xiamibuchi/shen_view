@@ -56,6 +56,8 @@ void main() {
       }
     },
     timeout: const Timeout(Duration(seconds: 60)),
-    skip: !Platform.isMacOS,
+    // Finder, clipboard and printer enumeration need a logged-in desktop session;
+    // GitHub's macOS runner can wait indefinitely for Finder and time out here.
+    skip: !Platform.isMacOS || Platform.environment['CI'] == 'true',
   );
 }
