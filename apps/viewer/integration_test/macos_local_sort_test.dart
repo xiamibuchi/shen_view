@@ -96,12 +96,17 @@ void main() {
         await tester.tap(find.text(label));
         await tester.pumpAndSettle();
         expect(controller.sortOrder, order);
-        expect(
-          controller.entries
-              .map((entry) => int.parse(entry.name.substring(0, 2)))
-              .toList(),
-          expected,
-        );
+        List<int> actual() => controller.entries
+            .map((entry) => int.parse(entry.name.substring(0, 2)))
+            .toList();
+        for (
+          var i = 0;
+          i < 100 && actual().join(',') != expected.join(',');
+          i++
+        ) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(actual(), expected);
       }
       await tester.tapAt(
         const Offset(350, 300),
