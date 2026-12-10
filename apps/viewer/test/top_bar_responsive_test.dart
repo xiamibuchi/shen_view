@@ -103,11 +103,15 @@ void main() {
     tester,
   ) async {
     // Idle left-hand commands determine the centered title's minimum width.
-    // At this width sort and pin collapse before the last command uses overflow.
-    await _pumpViewer(tester, const Size(648, 700));
+    // The label collapses before commands and the pin.
+    await _pumpViewer(
+      tester,
+      const Size(648, 700),
+      platform: TargetPlatform.macOS,
+    );
     expect(find.text('查看顺序'), findsNothing);
     expect(find.byTooltip('查看顺序'), findsOneWidget);
-    expect(find.byTooltip('窗口置顶 · Ctrl+Shift+T'), findsNothing);
+    expect(find.byTooltip('窗口置顶 · ⌘+Shift+T'), findsOneWidget);
     expect(find.byTooltip('设置'), findsNothing);
     expect(find.byTooltip('更多操作'), findsOneWidget);
 
@@ -122,19 +126,24 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('pin disappears once the bar gets narrower', (tester) async {
-    await _pumpViewer(tester, const Size(480, 700));
-    expect(find.byTooltip('窗口置顶 · Ctrl+Shift+T'), findsNothing);
-    expect(find.byTooltip('取消置顶 · Ctrl+Shift+T'), findsNothing);
+  testWidgets('pin stays visible after commands move into overflow', (
+    tester,
+  ) async {
+    await _pumpViewer(
+      tester,
+      const Size(480, 700),
+      platform: TargetPlatform.macOS,
+    );
+    expect(find.byTooltip('窗口置顶 · ⌘+Shift+T'), findsOneWidget);
     expect(find.byTooltip('顺时针旋转 · R'), findsOneWidget);
-    expect(find.byTooltip('水平翻转 · Ctrl+M'), findsOneWidget);
+    expect(find.byTooltip('水平翻转 · ⌘+M'), findsNothing);
 
     // Only the commands that no longer fit move into the overflow menu.
     expect(find.byTooltip('更多操作'), findsOneWidget);
     await tester.tap(find.byTooltip('更多操作'));
     await tester.pump();
     expect(find.text('顺时针旋转'), findsNothing);
-    expect(find.text('水平翻转'), findsNothing);
+    expect(find.text('水平翻转'), findsOneWidget);
     expect(find.text('打印'), findsOneWidget);
     expect(find.text('设置'), findsNothing);
     await tester.tapAt(const Offset(4, 400));
@@ -145,12 +154,17 @@ void main() {
   testWidgets('commands collapse into the overflow menu step by step', (
     tester,
   ) async {
-    // 440 px is the narrowest supported window: two commands stay inline, the
-    // rest move into the overflow menu and the title is squeezed but visible.
-    await _pumpViewer(tester, const Size(440, 700));
+    // 440 px is the narrowest supported window: rotation stays inline, the pin
+    // remains visible and the rest move into overflow.
+    await _pumpViewer(
+      tester,
+      const Size(440, 700),
+      platform: TargetPlatform.macOS,
+    );
     expect(find.byTooltip('顺时针旋转 · R'), findsOneWidget);
-    expect(find.byTooltip('水平翻转 · Ctrl+M'), findsOneWidget);
-    expect(find.byTooltip('打印 · Ctrl+P'), findsNothing);
+    expect(find.byTooltip('水平翻转 · ⌘+M'), findsNothing);
+    expect(find.byTooltip('打印 · ⌘+P'), findsNothing);
+    expect(find.byTooltip('窗口置顶 · ⌘+Shift+T'), findsOneWidget);
     expect(find.byTooltip('设置'), findsNothing);
     expect(find.byTooltip('更多操作'), findsOneWidget);
     final title = tester.getRect(find.text('神羊看图'));

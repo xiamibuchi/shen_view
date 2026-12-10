@@ -121,8 +121,8 @@ class ViewerSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  void rotateDisplay() {
-    _rotationQuarterTurns = (_rotationQuarterTurns + 1) % 4;
+  void rotateDisplay([int quarterTurns = 1]) {
+    _rotationQuarterTurns = (_rotationQuarterTurns + quarterTurns) % 4;
     notifyListeners();
   }
 

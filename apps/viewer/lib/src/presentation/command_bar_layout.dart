@@ -90,9 +90,9 @@ class CommandBarLayout {
       'compactSort: $compactSort, pin: $showPin, '
       'fileName: ${fileNameWidth.toStringAsFixed(1)})';
 
-  /// Degradation order: sort label, always-on-top button, then inline commands
-  /// from the end of the list. The file name stays centered, so both sides have
-  /// to leave room for it; it is only squeezed below
+  /// Degradation order: sort label, inline commands from the end of the list,
+  /// then the always-on-top button. The file name stays centered, so both sides
+  /// have to leave room for it; it is only squeezed below
   /// [BarLayoutMetrics.minFileNameWidth] when nothing else can be dropped.
   ///
   /// [previous] enables [resolveWithHysteresis] threshold stabilization.
@@ -216,12 +216,12 @@ class CommandBarLayout {
         compactSort = true;
         continue;
       }
-      if (showPin) {
-        showPin = false;
-        continue;
-      }
       if (slots > 1) {
         slots--;
+        continue;
+      }
+      if (showPin) {
+        showPin = false;
         continue;
       }
       return;

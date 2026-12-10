@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -16,6 +17,9 @@ import 'components/app_button.dart';
 import 'components/app_icon_button.dart';
 import 'components/app_input.dart';
 import 'components/app_slider.dart';
+import 'macos_scroll_controller.dart';
+import 'macos_trackpad_gesture.dart';
+import 'macos_trackpad_pan_detector.dart';
 import 'resource_image.dart';
 import 'source_image_view.dart';
 import 'svg_image.dart';
@@ -61,7 +65,9 @@ class GridOverview extends StatefulWidget {
 }
 
 class GridOverviewState extends State<GridOverview> {
-  final _scroll = ScrollController();
+  final _scroll = MacosScrollController(
+    pointerScale: defaultTargetPlatform == TargetPlatform.macOS ? 0.5 : 1,
+  );
   final _search = TextEditingController();
   List<int> _matches = [];
   int _columns = 1;
@@ -298,6 +304,31 @@ class GridOverviewState extends State<GridOverview> {
     });
   }
 
+  void _trackpadScrollStart(ScaleStartDetails details) {
+    if (defaultTargetPlatform != TargetPlatform.macOS ||
+        HardwareKeyboard.instance.isControlPressed) {
+      return;
+    }
+  }
+
+  void _trackpadScrollUpdate(ScaleUpdateDetails details) {
+    if (!_scroll.hasClients ||
+        HardwareKeyboard.instance.isControlPressed ||
+        details.focalPointDelta.dy.abs() <=
+            details.focalPointDelta.dx.abs() * 1.2) {
+      return;
+    }
+    final position = _scroll.position;
+    _scroll.jumpTo(
+      (position.pixels - details.focalPointDelta.dy * 0.5).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      ),
+    );
+  }
+
+  void _trackpadScrollEnd(ScaleEndDetails details) {}
+
   @override
   Widget build(BuildContext context) {
     final tokens = ViewerThemeTokens.of(context);
@@ -468,14 +499,19 @@ class GridOverviewState extends State<GridOverview> {
                         _revealSelected();
                       }
                       return ScrollConfiguration(
-                        behavior: const MaterialScrollBehavior().copyWith(
-                          scrollbars: false,
-                        ),
+                        behavior: const _GridScrollBehavior(),
                         child: Scrollbar(
                           controller: _scroll,
                           interactive: true,
                           child: _ThumbnailGrid(
                             onPointerSignal: _handlePointerSignal,
+                            onTrackpadStart: _trackpadScrollStart,
+                            onTrackpadUpdate: _trackpadScrollUpdate,
+                            onTrackpadEnd: _trackpadScrollEnd,
+                            physics:
+                                defaultTargetPlatform == TargetPlatform.macOS
+                                ? const MacosBrowseScrollPhysics()
+                                : null,
                             key: const ValueKey('grid.images'),
                             controller: _scroll,
                             padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -651,15 +687,22 @@ class GridOverviewState extends State<GridOverview> {
 class _ThumbnailGrid extends GridView {
   _ThumbnailGrid({
     required this.onPointerSignal,
+    required this.onTrackpadStart,
+    required this.onTrackpadUpdate,
+    required this.onTrackpadEnd,
     required super.gridDelegate,
     required super.itemBuilder,
     super.key,
     super.controller,
     super.padding,
+    super.physics,
     super.scrollCacheExtent,
     super.itemCount,
   }) : super.builder();
   final PointerSignalEventListener onPointerSignal;
+  final ValueChanged<ScaleStartDetails> onTrackpadStart;
+  final ValueChanged<ScaleUpdateDetails> onTrackpadUpdate;
+  final ValueChanged<ScaleEndDetails> onTrackpadEnd;
 
   @override
   Widget buildViewport(
@@ -669,6 +712,28 @@ class _ThumbnailGrid extends GridView {
     List<Widget> slivers,
   ) => Listener(
     onPointerSignal: onPointerSignal,
-    child: super.buildViewport(context, offset, axisDirection, slivers),
+    child: MacosTrackpadPanDetector(
+      onStart: onTrackpadStart,
+      onUpdate: onTrackpadUpdate,
+      onEnd: onTrackpadEnd,
+      child: super.buildViewport(context, offset, axisDirection, slivers),
+    ),
   );
+}
+
+class _GridScrollBehavior extends MaterialScrollBehavior {
+  const _GridScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices =>
+      defaultTargetPlatform == TargetPlatform.macOS
+      ? ({...super.dragDevices}..remove(PointerDeviceKind.trackpad))
+      : super.dragDevices;
+
+  @override
+  Widget buildScrollbar(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) => child;
 }
