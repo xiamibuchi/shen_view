@@ -54,6 +54,7 @@ void main() {
         ),
       );
       await windowManager.setSize(const Size(1264, 800));
+      await windowManager.show();
       await open('recent');
       await until(
         tester,

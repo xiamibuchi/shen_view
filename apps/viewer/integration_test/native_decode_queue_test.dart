@@ -10,12 +10,15 @@ import 'package:image/image.dart' as bitmap;
 import 'package:shen_view/src/application/decode_scheduler.dart';
 import 'package:shen_view/src/application/platform_image_decoder.dart';
 import 'package:shen_view/src/application/decode_request.dart';
+import 'package:window_manager/window_manager.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets('real native pixels, metadata and cancelled queue recover', (
     tester,
   ) async {
+    await windowManager.ensureInitialized();
+    await windowManager.show();
     await tester.pumpWidget(const SizedBox());
     const fixtures = String.fromEnvironment('NATIVE_DECODER_FIXTURES');
     expect(

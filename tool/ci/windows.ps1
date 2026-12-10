@@ -71,8 +71,13 @@ try {
       Measure-CiStage 'Affected Windows integration tests' {
         $env:NATIVE_DECODER_FIXTURES = Join-Path $ViewerRoot 'testdata/formats'
         $env:SVG_FIXTURES = Join-Path $ViewerRoot 'testdata/svg'
+        $integrationArguments = @(
+          "--dart-define=NATIVE_DECODER_FIXTURES=$env:NATIVE_DECODER_FIXTURES",
+          "--dart-define=SVG_FIXTURES=$env:SVG_FIXTURES",
+          "--dart-define=PHOTO_MEDIA_FIXTURES=$(Join-Path $ViewerRoot 'testdata/photo_media')"
+        )
         foreach ($test in @($affected.integration_tests)) {
-          Run $Flutter @('test','--no-pub','-d','windows',$test)
+          Run $Flutter (@('test','--no-pub','-d','windows',$test) + $integrationArguments)
         }
       }
     }

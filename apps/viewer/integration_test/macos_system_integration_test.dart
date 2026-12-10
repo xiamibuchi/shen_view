@@ -11,12 +11,17 @@ import 'package:shen_view/src/domain/viewer_shortcuts.dart';
 import 'package:shen_view/src/presentation/macos_viewer_menu.dart';
 import 'package:shen_view/src/presentation/components/app_input.dart';
 import 'package:shen_view/src/presentation/theme/app_theme.dart';
+import 'package:window_manager/window_manager.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets(
     'macOS type registration, app text context menu and share providers',
     (tester) async {
+      await windowManager.ensureInitialized();
+      await windowManager.setSize(const Size(1264, 800));
+      await windowManager.show();
+      await windowManager.focus();
       const service = FileAssociationService();
       final before = await service.read();
       expect(before.mode, 'macos');
