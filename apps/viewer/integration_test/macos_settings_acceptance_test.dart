@@ -89,7 +89,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('恢复所有设置').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('返回'));
+      final back = find.byTooltip('返回').evaluate().isNotEmpty
+          ? find.byTooltip('返回')
+          : find.byTooltip('Back');
+      await tester.tap(back);
       await until(tester, () => find.byType(SettingsPage).evaluate().isEmpty);
       await until(
         tester,
