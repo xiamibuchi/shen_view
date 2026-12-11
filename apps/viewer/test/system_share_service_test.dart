@@ -37,7 +37,7 @@ void main() {
       ) async {
         expect(call.method, 'share');
         shared = File((call.arguments as Map)['path'] as String);
-        expect(paths.basename(shared.path), source.name);
+        expect(paths.basename(shared.path), '图片 _原图_.png');
         expect(shared.path, isNot(source.file.absolute.path));
         expect(await shared.readAsBytes(), [1, 2, 3, 4]);
         invoked.complete();
@@ -94,8 +94,8 @@ void main() {
       final second = const SystemShareService().share(_entry(sources[1]));
       await bothInvoked.future;
       expect(files[0].parent.path, isNot(files[1].parent.path));
-      expect(paths.basename(files[0].path), sources[0].name);
-      expect(paths.basename(files[1].path), sources[1].name);
+      expect(paths.basename(files[0].path), '图片 _原图_.png');
+      expect(paths.basename(files[1].path), '图片 _原图_.png');
       expect(await files[0].readAsBytes(), [1]);
       expect(await files[1].readAsBytes(), [2]);
       pending[0].complete(false);
