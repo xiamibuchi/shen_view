@@ -54,6 +54,8 @@ void main() {
         ),
       );
       await windowManager.setSize(const Size(1264, 800));
+      // Live integration tests only pump frames after the desktop window is visible.
+      await windowManager.show();
       await open('recent');
       await until(
         tester,
@@ -88,7 +90,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('恢复所有设置').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('返回'));
+      final back = find.byTooltip('返回').evaluate().isNotEmpty
+          ? find.byTooltip('返回')
+          : find.byTooltip('Back');
+      await tester.tap(back);
       await until(tester, () => find.byType(SettingsPage).evaluate().isEmpty);
       await until(
         tester,

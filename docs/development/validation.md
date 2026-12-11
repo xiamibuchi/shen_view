@@ -104,6 +104,8 @@ flutter test integration_test/macos_system_integration_test.dart -d macos --dart
 集成测试会用测试入口构建应用；供日常体验前需重新执行 `flutter build macos --debug`。
 `macos_file_operations_test.dart` 依赖 Finder、剪贴板和打印机枚举，CI 中按 `CI=true`
 跳过；需在已登录桌面手动运行。
+`macos_system_integration_test.dart` 依赖 LaunchServices 文件关联、共享服务和桌面文本菜单，
+同样只在登录桌面会话中运行。
 DMG 打包后运行 `bash tool/check/macos_dmg_smoke.sh`；community-preview 会校验
 `FIRST-OPEN.txt`，加 `--launch` 需要已登录的桌面会话。
 
