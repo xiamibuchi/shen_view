@@ -18,13 +18,14 @@ class SystemShareService {
     try {
       var file = lease.file;
       if (entry.source != null) {
-        final name = entry.name;
-        if (name.isEmpty ||
-            name == '.' ||
-            name == '..' ||
-            paths.basename(name) != name) {
+        final rawName = entry.name;
+        if (rawName.isEmpty ||
+            rawName == '.' ||
+            rawName == '..' ||
+            paths.basename(rawName) != rawName) {
           throw StateError('The shared image has an invalid file name');
         }
+        final name = _shareFileName(rawName);
         // The system picker and receivers use the URL's basename. Keep shared
         // cache files stable and isolate concurrent shares with the same name.
         directory = await Directory.systemTemp.createTemp('shenview-share-');
@@ -44,4 +45,30 @@ class SystemShareService {
       }
     }
   }
+}
+
+// Archive entries can contain characters Windows rejects as file names.
+// Sanitizing keeps the temporary share copy valid on every platform.
+String _shareFileName(String name) {
+  final buffer = StringBuffer();
+  for (final rune in name.runes) {
+    final invalid =
+        rune < 0x20 ||
+        rune == 0x3C ||
+        rune == 0x3E ||
+        rune == 0x3A ||
+        rune == 0x22 ||
+        rune == 0x2F ||
+        rune == 0x5C ||
+        rune == 0x7C ||
+        rune == 0x3F ||
+        rune == 0x2A;
+    buffer.writeCharCode(invalid ? 0x5F : rune);
+  }
+  var sanitized = buffer.toString();
+  while (sanitized.isNotEmpty &&
+      (sanitized.endsWith('.') || sanitized.endsWith(' '))) {
+    sanitized = sanitized.substring(0, sanitized.length - 1);
+  }
+  return sanitized.isEmpty ? 'image' : sanitized;
 }
