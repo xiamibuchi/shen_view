@@ -31,10 +31,15 @@ class WindowPlacementController with WindowListener, WidgetsBindingObserver {
   Future<void> _tail = Future<void>.value();
   bool _started = false;
 
-  Future<void> restore() async {
+  Future<void> restore({Map<String, dynamic>? initialConfig}) async {
+    final savedFuture = initialConfig == null
+        ? store.load()
+        : Future.value(
+            WindowPlacement.fromJson(initialConfig['windowPlacement']),
+          );
     final areas = await _loadWorkAreas();
     if (areas.isEmpty) return;
-    final saved = await store.load();
+    final saved = await savedFuture;
     final primary = areas.first;
     final placement =
         (saved ??

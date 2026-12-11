@@ -93,13 +93,29 @@ try {
     } finally { $capture.Dispose() }
   } '转发后主图像素未就绪'
   Assert-True $true '转发后主图像素与测试图片一致'
+  $firstWindow = $first.MainWindowHandle
+  [void][InstanceSmokeWindow]::PostMessage($firstWindow, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+  Wait-Until { -not [InstanceSmokeWindow]::IsWindowVisible($firstWindow) } '关闭后窗口未隐藏'
+  Assert-True (-not $first.HasExited) '关闭窗口后保留进程'
+  $reopen = Launch-Viewer $imagePath
+  Assert-True ($reopen.WaitForExit(20000) -and $reopen.ExitCode -eq 0) '关闭后重新打开图片完成转发'
+  Wait-Viewer $first
+  Assert-True ($first.MainWindowHandle -eq $firstWindow) '关闭后复用同一进程与窗口'
   Set-ShenViewSmokeInstanceMode -ConfigPath $configPath -Mode 'multiProcess'
   $fourth = Launch-Viewer $imagePath
   Wait-Viewer $fourth
   Assert-True ($first.Id -ne $fourth.Id -and -not $first.HasExited) '多进程启动创建独立窗口'
   [void][InstanceSmokeWindow]::PostMessage($first.MainWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
-  Assert-True ($first.WaitForExit(20000) -and $first.ExitCode -eq 0) '关闭第一个窗口正常退出'
-  Assert-True (-not $fourth.HasExited) '关闭一个实例不影响另一个实例'
+  Wait-Until {
+    -not [InstanceSmokeWindow]::IsWindowVisible($firstWindow) -and
+      @(Get-ChildItem -LiteralPath ($configPath + '.instances') -Filter ($first.Id.ToString() + '-*.json.hidden')).Count -eq 1
+  } '多进程窗口未注册为可复用'
+  Assert-True (-not $first.HasExited -and -not $fourth.HasExited) '关闭一个窗口后两个实例均保留'
+  $multiReopen = Launch-Viewer $imagePath
+  Assert-True ($multiReopen.WaitForExit(20000) -and $multiReopen.ExitCode -eq 0) '多进程打开文件复用已关闭的窗口'
+  Wait-Viewer $first
+  Assert-True ($first.MainWindowHandle -eq $firstWindow) '多进程复用同一窗口'
+  Assert-True ([ShenViewSmokeLifecycle]::Quit($first.Id) -and $first.WaitForExit(20000) -and $first.ExitCode -eq 0) '显式退出关闭对应进程'
   Set-ShenViewSmokeInstanceMode -ConfigPath $configPath -Mode 'singleProcess'
   $modeBeforeForward = ([IO.File]::ReadAllText($configPath) | ConvertFrom-Json).settings.instanceMode
   $fifth = Launch-Viewer
@@ -115,8 +131,10 @@ try {
   Wait-Viewer $sixth
   Assert-True (-not $sixth.HasExited) '实例强退后可以重新启动'
   Save-Window $sixth 'recovered-window.png'
-  [void][InstanceSmokeWindow]::PostMessage($sixth.MainWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
-  Assert-True ($sixth.WaitForExit(20000) -and $sixth.ExitCode -eq 0) '强退重启后的窗口正常退出'
+  $sixthWindow = $sixth.MainWindowHandle
+  [void][InstanceSmokeWindow]::PostMessage($sixthWindow, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+  Wait-Until { -not [InstanceSmokeWindow]::IsWindowVisible($sixthWindow) } '重启后关闭未隐藏窗口'
+  Assert-True ([ShenViewSmokeLifecycle]::Quit($sixth.Id) -and $sixth.WaitForExit(20000) -and $sixth.ExitCode -eq 0) '显式退出可结束已关窗的后台进程'
   $svgPath = Join-Path $runRoot '中文 browser.svg'
   Copy-Item -LiteralPath (Join-Path $project 'testdata/svg/css_variables.svg') -Destination $svgPath
   $browser = Launch-Viewer $svgPath
@@ -140,15 +158,14 @@ try {
   Assert-True $true '复杂 SVG 显示真实 WebView 像素'
   $browserForward = Launch-Viewer $svgPath
   Assert-True ($browserForward.WaitForExit(20000) -and $browserForward.ExitCode -eq 0 -and -not $browser.HasExited) '复杂 SVG 窗口接收重复打开请求，转发进程正常退出'
-  [void][InstanceSmokeWindow]::PostMessage($browser.MainWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
-  Assert-True ($browser.WaitForExit(20000) -and $browser.ExitCode -eq 0) '复杂 SVG 窗口正常退出'
+  Assert-True ([ShenViewSmokeLifecycle]::Quit($browser.Id) -and $browser.WaitForExit(20000) -and $browser.ExitCode -eq 0) '复杂 SVG 窗口正常退出'
   $results | ForEach-Object { Write-Output ('PASS: ' + $_) }
   Write-Output ('Artifacts: ' + $runRoot)
 } finally {
   foreach ($process in $tracked) {
     $process.Refresh()
     if (-not $process.HasExited) {
-      [void][InstanceSmokeWindow]::PostMessage($process.MainWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+      [void][ShenViewSmokeLifecycle]::Quit($process.Id)
       if (-not $process.WaitForExit(5000)) { $process.Kill(); $process.WaitForExit() }
     }
   }

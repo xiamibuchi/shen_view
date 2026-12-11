@@ -1,3 +1,6 @@
+@Tags(['platform'])
+library;
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -90,6 +93,56 @@ void main() {
     results.whereType<AppInstanceCoordinator>().single.attach(received.add);
     expect(received, hasLength(7));
   });
+
+  test('multi-process launches reserve one hidden window for reuse', () async {
+    await config.write({
+      'settings': {'instanceMode': 'multiProcess'},
+    });
+    final hidden = (await start())!;
+    final visible = (await start())!;
+    await hidden.setWindowHidden(true);
+    final received = <AppLaunchRequest>[];
+    hidden.attach(received.add);
+    visible.attach((_) => fail('A visible window must keep its own session'));
+
+    final path = paths.join(root.path, 'image.png');
+    Future<AppInstanceCoordinator?> reopen({bool newWindow = false}) async {
+      final instance = await AppInstanceCoordinator.start(
+        config: config,
+        request: AppLaunchRequest(paths: [path]),
+        forceNewWindow: newWindow,
+        reuseHiddenWindow: true,
+      );
+      if (instance != null) instances.add(instance);
+      return instance;
+    }
+
+    expect(await reopen(newWindow: true), isNotNull);
+    final simultaneous = await Future.wait([reopen(), reopen()]);
+    expect(simultaneous.whereType<AppInstanceCoordinator>(), hasLength(1));
+    expect(received.single.paths, [path]);
+  });
+
+  test(
+    'explicit new windows bypass reuse without changing the saved mode',
+    () async {
+      final first = (await start())!;
+      final second = (await AppInstanceCoordinator.start(
+        config: config,
+        request: const AppLaunchRequest(),
+        forceNewWindow: true,
+      ))!;
+      instances.add(second);
+      expect(second, isNot(same(first)));
+      final received = <AppLaunchRequest>[];
+      first.attach(received.add);
+      second.attach(received.add);
+      final next = paths.join(root.path, 'next.png');
+      expect(await start([next]), isNull);
+      expect(received.single.paths, [next]);
+      expect((await config.readOrEmpty())['settings'], isNull);
+    },
+  );
 
   test('invalid local clients cannot inject file opens', () async {
     final first = (await start())!;

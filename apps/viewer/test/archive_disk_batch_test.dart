@@ -1,3 +1,6 @@
+@Tags(['platform'])
+library;
+
 import 'dart:async';
 import 'dart:io';
 
@@ -425,6 +428,25 @@ void main() {
       final leases = await batch;
       expect((await stats).files, 2);
       await releaseAll(leases);
+      // Windows cannot rename an open maintenance marker. Awaiting an
+      // operation must include releasing the handle, including on failure.
+      final marker = File(paths.join(directory.path, '.maintenance'));
+      Future<void> renameMarker() async {
+        final moved = await marker.rename('${marker.path}.closed');
+        await moved.rename(marker.path);
+      }
+
+      await renameMarker();
+      await expectLater(
+        cache.acquireBatch(
+          items: [item(3, 2)],
+          request: null,
+          write: (_) async => throw StateError('failed extraction'),
+        ),
+        throwsStateError,
+      );
+      await renameMarker();
+      expect((await cache.stats()).files, 2);
     },
   );
 

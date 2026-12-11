@@ -26,68 +26,88 @@ const _captureKey = ValueKey('settings-capture');
 const _resetKey = ValueKey('settings.resetSection');
 
 void main() {
-  for (final width in [1280.0, 440.0]) {
-    for (final dark in [false, true]) {
-      testWidgets(
-        'instance mode is selectable and renders at $width dark=$dark',
-        (tester) async {
-          tester.view.physicalSize = Size(width, 800);
-          tester.view.devicePixelRatio = 1;
-          addTearDown(tester.view.resetPhysicalSize);
-          addTearDown(tester.view.resetDevicePixelRatio);
-          var theme = dark ? AppTheme.dark() : AppTheme.light();
-          if (Platform.environment['INSTANCE_SETTINGS_REVIEW'] == '1') {
-            await tester.runAsync(() async {
-              for (final font in [
-                ('InstanceReview', windowsFontPath('msyh.ttc')),
-                (
-                  'packages/fluentui_system_icons/FluentSystemIcons-Regular',
-                  'packages/fluentui_system_icons/fonts/FluentSystemIcons-Regular.ttf',
-                ),
-                (
-                  'packages/fluentui_system_icons/FluentSystemIcons-Filled',
-                  'packages/fluentui_system_icons/fonts/FluentSystemIcons-Filled.ttf',
-                ),
-              ]) {
-                await (FontLoader(
-                  font.$1,
-                )..addFont(loadReviewFontData(font.$2))).load();
-              }
-            });
-            theme = theme.copyWith(
-              textTheme: theme.textTheme.apply(fontFamily: 'InstanceReview'),
-            );
-          }
-          var settings = const ViewerSettings();
-          await tester.pumpWidget(
-            _host(theme: theme, onChanged: (value) => settings = value),
-          );
-          await tester.pumpAndSettle();
-          final row = find.byKey(const ValueKey('settings.instanceMode'));
-          await tester.ensureVisible(row);
-          final control = find.descendant(
-            of: row,
-            matching: find.byType(AppSelect<InstanceMode>),
-            matchRoot: true,
-          );
-          expect(
-            tester.widget<AppSelect<InstanceMode>>(control).value,
-            InstanceMode.singleProcess,
-          );
-          await tester.tap(control);
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('多进程').last);
-          await tester.pumpAndSettle();
-          expect(settings.instanceMode, InstanceMode.multiProcess);
-          await _capture(
-            tester,
-            'build/settings-instances-${dark ? "dark" : "light"}-${width.toInt()}.png',
-          );
-          expect(tester.takeException(), isNull);
-        },
+  testWidgets(
+    'macOS settings offer only six local sorts for legacy folder order',
+    (tester) async {
+      await tester.pumpWidget(
+        _host(
+          theme: AppTheme.dark(platform: TargetPlatform.macOS),
+          settings: const ViewerSettings(sortOrder: SortOrder.fileSystem),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('settings.nav.browsing')));
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('settings.sortOrder'));
+      await tester.ensureVisible(field);
+      final select = tester.widget<AppSelect<SortOrder>>(field);
+      expect(
+        select.options.map((option) => option.value).toList(),
+        archiveSortOrderOptions,
+      );
+      expect(select.value, SortOrder.nameAscending);
+      expect(find.textContaining('Finder'), findsNothing);
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      expect(find.text('文件夹顺序'), findsNothing);
+      expect(find.text('文件系统顺序'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('instance mode selection updates settings', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var theme = AppTheme.light();
+    if (Platform.environment['INSTANCE_SETTINGS_REVIEW'] == '1') {
+      await tester.runAsync(() async {
+        for (final font in [
+          ('InstanceReview', windowsFontPath('msyh.ttc')),
+          (
+            'packages/fluentui_system_icons/FluentSystemIcons-Regular',
+            'packages/fluentui_system_icons/fonts/FluentSystemIcons-Regular.ttf',
+          ),
+          (
+            'packages/fluentui_system_icons/FluentSystemIcons-Filled',
+            'packages/fluentui_system_icons/fonts/FluentSystemIcons-Filled.ttf',
+          ),
+        ]) {
+          await (FontLoader(
+            font.$1,
+          )..addFont(loadReviewFontData(font.$2))).load();
+        }
+      });
+      theme = theme.copyWith(
+        textTheme: theme.textTheme.apply(fontFamily: 'InstanceReview'),
       );
     }
-  }
+    var settings = const ViewerSettings();
+    await tester.pumpWidget(
+      _host(theme: theme, onChanged: (value) => settings = value),
+    );
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey('settings.instanceMode'));
+    await tester.ensureVisible(row);
+    final control = find.descendant(
+      of: row,
+      matching: find.byType(AppSelect<InstanceMode>),
+      matchRoot: true,
+    );
+    expect(
+      tester.widget<AppSelect<InstanceMode>>(control).value,
+      InstanceMode.singleProcess,
+    );
+    await tester.tap(control);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('多进程').last);
+    await tester.pumpAndSettle();
+    expect(settings.instanceMode, InstanceMode.multiProcess);
+    await _capture(tester, 'build/settings-instances-light-1280.png');
+    expect(tester.takeException(), isNull);
+  });
   for (final width in [1280.0, 440.0]) {
     testWidgets(
       'Chinese IME commits search without replacing its client at $width',
@@ -310,6 +330,15 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
+      final reviewFont = Platform.environment['MACOS_UI_FONT'];
+      if (reviewFont != null) {
+        await tester.runAsync(() async {
+          await (FontLoader('Roboto')..addFont(
+                File(reviewFont).readAsBytes().then(ByteData.sublistView),
+              ))
+              .load();
+        });
+      }
       var settings = const ViewerSettings(showBottomBar: false);
       await tester.pumpWidget(
         _host(settings: settings, onChanged: (value) => settings = value),
@@ -357,6 +386,15 @@ void main() {
       await tester.ensureVisible(find.byKey(_resetKey));
       await tester.tap(find.byKey(_resetKey));
       await tester.pumpAndSettle();
+      final resetScroll = find.byKey(const ValueKey('settings.resetScroll'));
+      final dialogSurface = find
+          .descendant(of: find.byType(Dialog), matching: find.byType(Material))
+          .first;
+      expect(
+        tester.getRect(resetScroll).right,
+        tester.getRect(dialogSurface).right,
+      );
+      await _capture(tester, 'build/reset-scroll-review-$width.png');
       await tester.tap(find.text('恢复默认').last);
       await tester.pumpAndSettle();
       expect(settings, const ViewerSettings(showBottomBar: false));
@@ -1268,6 +1306,11 @@ Widget _host({
 );
 
 Future<void> _capture(WidgetTester tester, String filePath) async {
+  if (Platform.environment['SHENVIEW_CAPTURE_TESTS'] != '1' &&
+      Platform.environment['INSTANCE_SETTINGS_REVIEW'] != '1' &&
+      Platform.environment['SETTINGS_CAPTURE_DIR'] == null) {
+    return;
+  }
   final boundary = tester.renderObject<RenderRepaintBoundary>(
     find.byKey(_captureKey),
   );

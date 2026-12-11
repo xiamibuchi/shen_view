@@ -27,6 +27,14 @@ else()
   target_sources(viewer_archive PRIVATE "${viewer_7zip_SOURCE_DIR}/CPP/Common/MyWindows.cpp")
   target_link_libraries(viewer_archive PRIVATE ${CMAKE_DL_LIBS})
   find_program(VIEWER_MAKE NAMES gmake make REQUIRED)
+  set(viewer_engine_cc clang)
+  set(viewer_engine_cxx clang++)
+  if(CMAKE_C_COMPILER_LAUNCHER STREQUAL "ccache")
+    set(viewer_engine_cc "ccache clang")
+  endif()
+  if(CMAKE_CXX_COMPILER_LAUNCHER STREQUAL "ccache")
+    set(viewer_engine_cxx "ccache clang++")
+  endif()
   # The official shared-library bundle includes ZIP, RAR/RAR5, 7Z and TAR.
   set(engine_source "${viewer_7zip_SOURCE_DIR}/CPP/7zip/Bundles/Format7zF")
   if(APPLE)
@@ -38,9 +46,9 @@ else()
     set(engine_libraries)
     foreach(engine_arch IN LISTS engine_architectures)
       add_custom_target(viewer_archive_engine_${engine_arch} ALL
-        COMMAND ${VIEWER_MAKE} -f makefile.gcc -j2 CC=clang CXX=clang++
+        COMMAND ${VIEWER_MAKE} -f makefile.gcc -j2 "CC=${viewer_engine_cc}" "CXX=${viewer_engine_cxx}"
           O=_viewer_${engine_arch} USE_CLANG=1 "MY_ARCH=-arch ${engine_arch}"
-        WORKING_DIRECTORY "${engine_source}")
+        WORKING_DIRECTORY "${engine_source}" VERBATIM)
       add_dependencies(viewer_archive viewer_archive_engine_${engine_arch})
       list(APPEND engine_libraries "${engine_source}/_viewer_${engine_arch}/7z.so")
     endforeach()
@@ -49,8 +57,8 @@ else()
         -output "$<TARGET_FILE_DIR:viewer_archive>/7z.so")
   else()
     add_custom_target(viewer_archive_engine ALL
-      COMMAND ${VIEWER_MAKE} -f makefile.gcc -j2 CC=clang CXX=clang++ O=_viewer USE_CLANG=1
-      WORKING_DIRECTORY "${engine_source}")
+      COMMAND ${VIEWER_MAKE} -f makefile.gcc -j2 "CC=${viewer_engine_cc}" "CXX=${viewer_engine_cxx}" O=_viewer USE_CLANG=1
+      WORKING_DIRECTORY "${engine_source}" VERBATIM)
     add_dependencies(viewer_archive viewer_archive_engine)
     add_custom_command(TARGET viewer_archive POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E copy_if_different

@@ -16,6 +16,60 @@ powershell -ExecutionPolicy Bypass -File tool/check/check.ps1
 CI 可通过 -Mode Static 或 -Mode Test 分别执行静态检查或完整测试；不传参数仍运行全部。
 原生构建、集成和实屏效果另验，Windows 总流程见 [真机回归](windows-regression.md)。
 
+## CI 测试分组
+
+公共测试在 Ubuntu 执行；平台行为与真实解码在 Windows/macOS 各自的验收 job 中执行。
+`apps/viewer/dart_test.yaml` 声明标签，测试文件以库级注解选择分组：
+
+~~~dart
+@Tags(['native'])
+library;
+~~~
+
+无标签的测试属于公共组；真实解码标为 `native`，文件锁、目录监听、平台路径和进程行为标为
+`platform`。使用 mock 并显式注入目标平台的逻辑测试仍可放公共组。
+混合文件先按依赖最强的用例归组，不能仅为迁移而删除真实解码断言。
+新增依赖原生工具或条件跳过的测试必须声明分组，选择脚本会拒绝未归类的可选依赖。
+真实 ZIP/TAR 阅读也会启动归档 helper，不能因测试用 Dart 构造压缩包就归入公共组；
+通过 ViewerController 间接打开压缩包的用例同样属于原生组。仅编码样本或 mock 失败不需要 helper。
+WebView 插件的 mock 不会覆盖 `dart:io Platform`；依赖宿主桌面路由的 SVG 生命周期测试
+仍在平台组运行，显式注入 browserBuilder 的路由逻辑测试可以在公共组执行。
+
+在仓库根目录执行，依赖与生成文件需先准备好：
+
+~~~sh
+python3 tool/check/flutter_tests.py --group common
+python3 tool/check/flutter_tests.py --group platform --require-native
+python3 tool/check/flutter_tests.py --files test/image_resource_service_test.dart
+~~~
+
+可用 `--flutter <SDK中的flutter路径>` 指定 SDK，`--inventory` 查看将运行的文件。
+默认 `--group all` 运行当前主机上的完整集合；`platform` 同时包含平台行为和真实解码，
+`--files` 只运行列出的测试文件。`windows` 用于仅 Windows 随包提供的 GPU worker，
+不把 macOS 的 Metal/Vulkan 验证移出平台验收。公共组与平台组不会重复选中文件。
+本地不带 `--require-native` 时保留可选工具缺失的跳过行为；公共组始终不允许跳过。
+完整平台验收对真实解码强制执行，缺少 ImageMagick、RAW/AVIF/HEIF helper、FFmpeg、resvg
+或测试编码器不能得到成功结论。PR 通过 `affected_ci.py` 选择直接 import 改动源码的测试、
+引用改动样本的测试和改动的集成测试；原生、构建、打包及 CI 服务也按组件选择。
+完整发布仍运行全部测试和平台验包。
+
+查看某个 PR 在指定平台会选择的测试：
+
+~~~sh
+python3 tool/check/affected_ci.py --base origin/release/0.2.0 --head HEAD --platform macos
+~~~
+
+报告默认写入 `artifacts/ci/flutter-<分组>.jsonl` 和对应 `.summary.json`，
+包括实际通过、失败与跳过用例；报告缺失、运行未结束或选中零用例均会失败。
+失败用例的名称、错误和堆栈也写入摘要；GitHub Actions 直接输出检查注释，
+原始日志存储暂时不可达时仍能从 PR 检查看到前十个失败用例的具体原因。
+
+分组方式参考 [Dart test 标签](https://pub.dev/packages/test#tagging-tests)、
+[Flutter 测试分层](https://docs.flutter.dev/testing/overview)。跨 job 产物使用
+[artifact](https://docs.github.com/en/actions/tutorials/store-and-share-data)，
+[缓存](https://docs.github.com/en/actions/concepts/workflows-and-actions/dependency-caching)仅用于加速；
+公共检查与平台验收通过 `PR checks` 集中汇总，必需任务取消不会按成功处理。
+
 ## 专项入口
 
 | 领域 | 测试或工具 |
@@ -30,10 +84,70 @@ CI 可通过 -Mode Static 或 -Mode Test 分别执行静态检查或完整测试
 | SVG | test/svg_routing_test.dart、test/svg_widget_routing_test.dart、test/svg_fallback_test.dart、integration_test/svg_browser_test.dart |
 | 配置与多进程 | test/config_resilience_test.dart、test/windows_persistence_concurrency_test.dart、test/app_instance_coordinator_test.dart |
 | 界面与 IME | test/style_review_test.dart、test/settings_page_test.dart、integration_test/settings_ime_test.dart |
+| macOS 系统集成 | test/macos_integration_test.dart、test/system_share_service_test.dart、integration_test/macos_system_integration_test.dart、integration_test/macos_vulkan_runtime_test.dart |
+| macOS 看图功能验收 | integration_test/macos_viewer_acceptance_test.dart：真实应用的主题/窗口尺寸、目录/CBZ 翻页与缩放、WKWebView 复杂 SVG、相机 RAW；[本机验收记录](macos-functional-acceptance-20261205.md) |
+| macOS DMG 安装/卸载 | tool/check/macos_dmg_smoke.sh；[本机干净应用状态验收](macos-clean-install-acceptance-20261210.md) |
+| 设置生效 | test/borderless_viewer_test.dart、test/animation_viewer_test.dart；integration_test/macos_settings_acceptance_test.dart 手动验证原生置顶、语言/主题、排序、文件监听和配置重载；[设置核对记录](settings-audit-20261209.md) |
+
+macOS 文档类型声明与支持格式保持一致，修改格式清单后在 `apps/viewer/` 执行
+`dart run tool/macos_document_types.dart`，提交更新后的 Info.plist。测试会检查生成内容。
+系统菜单、文件关联、分享与本地排序的行为和实机边界见
+[macOS 系统集成](../guide/macos-integration.md)。
+
+在 macOS 上运行原生系统集成测试：
+
+~~~sh
+flutter test integration_test/macos_system_integration_test.dart -d macos --dart-define=NATIVE_DECODER_FIXTURES="$(pwd)/testdata/formats"
+~~~
+
+该测试查询候选与分享服务并验证输入框右键菜单，不修改默认应用或发送文件。
+集成测试会用测试入口构建应用；供日常体验前需重新执行 `flutter build macos --debug`。
+`macos_file_operations_test.dart` 依赖 Finder、剪贴板和打印机枚举，CI 中按 `CI=true`
+跳过；需在已登录桌面手动运行。
+`macos_system_integration_test.dart` 依赖 LaunchServices 文件关联、共享服务和桌面文本菜单，
+同样只在登录桌面会话中运行。
+DMG 打包后运行 `bash tool/check/macos_dmg_smoke.sh`；community-preview 会校验
+`FIRST-OPEN.txt`，加 `--launch` 需要已登录的桌面会话。
 
 完整 Windows 集成测试从仓库根运行 tool/check/windows_integration.ps1。
 入口会传入真实样本目录，并使用下方原生测试构建出的 RAW 追踪代理；需先准备 HDR helper。
 单元测试和集成构建顺序执行，避免运行中的 helper 占用链接输出。
+
+### 路径、异步清理与播放状态
+
+路径拼接和本地路径比较使用已有的 [path](https://pub.dev/packages/path)：
+`join` 构造平台路径，`equals` 比较文件位置；不将归档资源 ID 一律当作本地路径。
+首图测试还应覆盖含 `.` 的打开路径，确认规范化后仍能复用同一资源版本。
+
+Widget 测试应先卸载页面，再等待实际 I/O 和缓存维护完成，最后删除测试目录。
+`test/support/viewer_test_workspace.dart` 跟踪配置读写并驱动测试帧直到清理结束；
+取消可选读取的结果不等于关闭底层文件。归档缓存操作的 Future 必须在维护锁关闭后完成，
+失败路径也应释放锁并允许下一项操作继续。
+
+社区工具的适用范围：
+
+- [test_descriptor](https://pub.dev/packages/test_descriptor) 用于声明目录结构与自动清理 sandbox；
+  其清理仍是 `Directory.delete`，不会结束应用自己的后台任务。
+- [file](https://pub.dev/packages/file) 的 `MemoryFileSystem` 适合可注入文件系统的纯逻辑测试；
+  原生解码、文件锁与实际系统路径仍须使用真实文件。
+- [async](https://pub.dev/packages/async) 的 `CancelableOperation` 需要显式 `onCancel` 释放底层资源；
+  将一个 Future 包装成可取消操作不能自动关闭文件或终止进程。
+
+因此上述清理测试复用 Dart Future 与现有服务，不增加依赖。文件占用持续存在应让测试失败，
+不通过忽略删除错误、整组重试或固定延长等待掩盖。
+
+播放控制器测试可以直接验证 `setSuspended`；完整页面回归通过窗口生命周期回调触发暂停与恢复，
+使页面和控制器的状态一致。保留暂停位置不变、恢复继续播放和音频队列清空的断言。
+`photo_media_playback_test.dart` 的音频播放验收需要真实音频输出设备，CI 中按
+`CI=true` 跳过；静态图和单帧 HEIF 的播放条检查仍会运行。
+
+最近打开页面的主题/尺寸矩阵只重复布局与悬停检查，搜索、移除和清空独立验证一次。
+设置页的实例选择行为独立验证一次，主题/尺寸布局由分类页矩阵覆盖；不重复执行排序控件
+没有选中语义的状态组合。最近打开、设置、许可和 SVG 测试默认不导出未参与断言的 PNG，
+需要人工看图时设置 `SHENVIEW_CAPTURE_TESTS=1`；已有设置页专项截图环境变量仍可使用。
+这些页面测试关闭与断言无关的系统目录监听；真实目录变化仍由
+`test/folder_change_watch_test.dart` 和 `test/folder_change_watcher_test.dart` 验证。
+最近打开页面的截图位于 `artifacts/recent-open/` 及 `artifacts/style-followup/`。
 
 原生队列 C++ 测试复用生产队列：
 
@@ -115,6 +229,9 @@ macOS 使用 `-d macos`。Release 也支持 `ShenView.exe --theme-demo`。
 Widget 测试中的 440 px 等尺寸属于额外布局压力测试。
 
 ## 探针与性能
+
+macOS 应用级启动与首图测量见 [启动测量](macos-startup-measurement.md)。
+该入口使用带可选标记的 Release、引擎帧编号和原生资源快照；与下面的后端探针分开统计。
 
 工具包括 format_probe.dart、performance_probe.dart、folder_scan_probe.dart、
 directory_navigation_probe.dart、archive_performance_probe.dart、archive_solid_probe.dart 和 decode_worker_probe.dart。

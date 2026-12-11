@@ -17,13 +17,15 @@
 
 ## 获取与平台支持
 
-ShenView 正在开发中，暂未提供正式下载。可按[开发环境](docs/development/getting-started.md)说明从源码构建。
+ShenView 正在开发中，暂未提供签名并公证的下载。Windows 预览构建、macOS 社区预览 DMG 和源码构建是当前可选方式；macOS 社区预览为 ad-hoc 签名，首次打开可能需要在系统设置中手动允许一次。
 
 | 平台 | 状态 |
 | --- | --- |
 | Windows | Windows 10 2004 及以上，x64。 |
-| macOS | 开发中，实机验证待完成。 |
+| macOS | macOS 15 及以上，仅支持 Apple 芯片（arm64）。提供社区预览 DMG（ad-hoc 签名，首次打开需手动允许）；签名并公证的版本待开发者身份就绪。不支持 Intel Mac。 |
 | Linux | 暂不支持。 |
+
+macOS 社区预览的首次打开方式见[macOS 分发](docs/release/macos-distribution.md)。
 
 ## 文档
 

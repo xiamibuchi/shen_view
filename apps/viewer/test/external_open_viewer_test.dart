@@ -17,9 +17,12 @@ import 'package:shen_view/src/domain/viewer_settings.dart';
 import 'package:shen_view/src/presentation/theme/app_theme.dart';
 import 'package:shen_view/src/presentation/viewer_page.dart';
 import 'package:shen_view/src/presentation/zoomable_viewport.dart';
+import 'package:shen_view/src/presentation/grid_overview.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'support/style_review_fonts.dart';
+
+import 'package:shen_view/src/presentation/viewer_bottom_bar.dart';
 
 const _capture = ValueKey('externalOpen.capture');
 const _editor = '测试图像编辑器';
@@ -94,6 +97,7 @@ void main() {
     Size size = const Size(1100, 800),
     bool dark = true,
     bool empty = false,
+    TargetPlatform platform = TargetPlatform.windows,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
@@ -114,8 +118,8 @@ void main() {
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
           theme: dark
-              ? AppTheme.dark(platform: TargetPlatform.windows)
-              : AppTheme.light(platform: TargetPlatform.windows),
+              ? AppTheme.dark(platform: platform)
+              : AppTheme.light(platform: platform),
           locale: const Locale('zh'),
           supportedLocales: AppLocalizations.supportedLocales,
           localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -124,6 +128,8 @@ void main() {
                 ? (Directory('${directory.path}/empty')..createSync()).path
                 : image.path,
             initialSettings: const ViewerSettings(
+              openRecentOnNewWindow: false,
+              showThumbnails: true,
               showDirectoryPanel: false,
               watchFolderChanges: false,
             ),
@@ -139,7 +145,17 @@ void main() {
       await tester.pump(const Duration(milliseconds: 20));
       final ready = empty
           ? i >= 5 && find.byType(CircularProgressIndicator).evaluate().isEmpty
-          : find.byType(ZoomableViewport).evaluate().isNotEmpty;
+          : find.byType(ZoomableViewport).evaluate().isNotEmpty &&
+                !tester
+                    .widget<ViewerBottomBar>(find.byType(ViewerBottomBar))
+                    .controller
+                    .isIndexing &&
+                find
+                    .byWidgetPredicate(
+                      (widget) => widget is RawImage && widget.image != null,
+                    )
+                    .evaluate()
+                    .isNotEmpty;
       if (ready) break;
     }
     await tester.pump(const Duration(milliseconds: 300));
@@ -155,6 +171,70 @@ void main() {
     await tester.ensureVisible(find.text('用其他程序打开'));
     await tester.tap(find.text('用其他程序打开'));
     await tester.pumpAndSettle();
+  }
+
+  for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
+    for (final enterViewMenu in [false, true]) {
+      testWidgets(
+        'hovered toolbar menu dismisses on canvas click on $platform, viewMenu=$enterViewMenu',
+        (tester) async {
+          await pumpViewer(
+            tester,
+            size: const Size(600, 800),
+            platform: platform,
+          );
+          final mouse = await tester.createGesture(
+            kind: PointerDeviceKind.mouse,
+          );
+          await mouse.addPointer(location: const Offset(300, 500));
+          addTearDown(mouse.removePointer);
+          final top = find.byKey(const ValueKey('viewer-top-bar'));
+          final more = find.descendant(
+            of: top,
+            matching: find.byTooltip('更多操作'),
+          );
+          await tester.tap(more);
+          await tester.pumpAndSettle();
+          await mouse.moveTo(tester.getCenter(find.text('查看方式')));
+          await mouse.moveBy(const Offset(1, 0));
+          await tester.pump(const Duration(milliseconds: 250));
+          expect(
+            FocusManager.instance.primaryFocus?.context
+                ?.findAncestorWidgetOfExactType<MenuItemButton>(),
+            isNotNull,
+          );
+          if (enterViewMenu) {
+            await tester.tap(find.text('查看方式'));
+            await tester.pumpAndSettle();
+          }
+          await mouse.moveTo(const Offset(300, 500));
+          await mouse.down(const Offset(300, 500));
+          await mouse.up();
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(find.text('查看方式'), findsNothing);
+          expect(find.byType(ErrorWidget), findsNothing);
+          await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          await tester.sendKeyDownEvent(
+            platform == TargetPlatform.macOS
+                ? LogicalKeyboardKey.metaLeft
+                : LogicalKeyboardKey.controlLeft,
+          );
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+          await tester.sendKeyUpEvent(
+            platform == TargetPlatform.macOS
+                ? LogicalKeyboardKey.metaLeft
+                : LogicalKeyboardKey.controlLeft,
+          );
+          await tester.pumpAndSettle();
+          expect(find.byType(GridOverview), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+        variant: TargetPlatformVariant.only(platform),
+      );
+    }
   }
 
   for (final size in [const Size(600, 460), const Size(1100, 800)]) {

@@ -1,3 +1,6 @@
+@Tags(['native'])
+library;
+
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -219,6 +222,8 @@ void main() {
       tester,
       'format_animated.gif',
       settings: const ViewerSettings(
+        openRecentOnNewWindow: false,
+        showThumbnails: true,
         showDirectoryPanel: false,
         animationAutoPlay: false,
         animationSpeed: 0.5,
@@ -269,6 +274,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
+    await _wait(
+      tester,
+      () =>
+          find.byType(AnimationPlaybackBar).evaluate().isEmpty &&
+          c.speed == 1.5,
+    );
     expect(find.byType(AnimationPlaybackBar), findsNothing);
     expect(c.speed, 1.5);
     expect(c.playing, isFalse);
@@ -292,6 +303,8 @@ void main() {
       'format_animated.gif',
       siblings: ['format_animated.webp'],
       settings: const ViewerSettings(
+        openRecentOnNewWindow: false,
+        showThumbnails: true,
         showDirectoryPanel: false,
         animationAutoPlay: false,
         defaultViewerMode: ViewerMode.doublePage,
@@ -450,6 +463,8 @@ Future<void> _open(
   bool dark = true,
   List<String> siblings = const [],
   ViewerSettings settings = const ViewerSettings(
+    openRecentOnNewWindow: false,
+    showThumbnails: true,
     showDirectoryPanel: false,
     animationAutoPlay: false,
   ),
@@ -480,23 +495,25 @@ Future<void> _open(
   final theme = dark
       ? AppTheme.dark(platform: platform)
       : AppTheme.light(platform: platform);
-  await tester.pumpWidget(
-    RepaintBoundary(
-      key: _capture,
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        locale: const Locale('zh'),
-        supportedLocales: AppLocalizations.supportedLocales,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        theme: theme,
-        home: ViewerPage(
-          key: ValueKey(path),
-          initialPath: path,
-          initialSettings: settings,
-          configStore: AppConfigStore(filePath: '${dir.path}/config.json'),
-          archiveService: ArchiveService(
-            cachePolicy: ArchiveCachePolicy(
-              directory: Directory('${dir.path}/cache'),
+  await tester.runAsync(
+    () => tester.pumpWidget(
+      RepaintBoundary(
+        key: _capture,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          locale: const Locale('zh'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          theme: theme,
+          home: ViewerPage(
+            key: ValueKey(path),
+            initialPath: path,
+            initialSettings: settings,
+            configStore: AppConfigStore(filePath: '${dir.path}/config.json'),
+            archiveService: ArchiveService(
+              cachePolicy: ArchiveCachePolicy(
+                directory: Directory('${dir.path}/cache'),
+              ),
             ),
           ),
         ),

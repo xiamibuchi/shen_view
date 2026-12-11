@@ -1,3 +1,6 @@
+@Tags(['platform'])
+library;
+
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -34,6 +37,33 @@ void main() {
         (await ViewerSettings.load(store: config)).instanceMode,
         InstanceMode.singleProcess,
       );
+    },
+  );
+
+  test(
+    'thumbnail and borderless preferences survive reload independently',
+    () async {
+      final initial = await ViewerSettings.load(store: config);
+      expect(initial.showThumbnails, isFalse);
+      expect(initial.borderless, isFalse);
+      expect(initial.showInfoPanel, isFalse);
+      final changed = initial.copyWith(
+        showThumbnails: true,
+        borderless: true,
+        showInfoPanel: true,
+        showBorderlessInfoPanel: true,
+      );
+      await changed.save(store: config, previous: initial);
+      final restored = await ViewerSettings.load(store: config);
+      expect(restored, changed);
+      expect(restored.hashCode, changed.hashCode);
+      final normal = restored.copyWith(borderless: false);
+      await normal.save(store: config, previous: restored);
+      final reloaded = await ViewerSettings.load(store: config);
+      expect(reloaded.showThumbnails, isTrue);
+      expect(reloaded.borderless, isFalse);
+      expect(reloaded.showInfoPanel, isTrue);
+      expect(reloaded.showBorderlessInfoPanel, isTrue);
     },
   );
 

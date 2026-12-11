@@ -1,2 +1,3 @@
 "CFBundleDisplayName" = "神羊看图";
 "CFBundleName" = "神羊看图";
+"NSAppleEventsUsageDescription" = "选择文件系统顺序时读取已打开的 Finder 列表窗口排序。拒绝授权或没有支持的视图时，使用目录枚举顺序。";

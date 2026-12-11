@@ -20,6 +20,7 @@
 - [信息面板与直方图](guide/histogram.md)
 - [打开、最近记录、窗口与文件操作](guide/window-and-file-operations.md)
 - [实例模式](guide/multi-instance.md)
+- [macOS 系统集成](guide/macos-integration.md)
 
 ## 技术实现
 
@@ -46,10 +47,17 @@
 - [配置存储与排查](development/troubleshooting.md)
 - [验证入口与验收边界](development/validation.md)
 - [Windows 真机回归](development/windows-regression.md)
+- [macOS 0.2 本机功能验收](development/macos-functional-acceptance-20261205.md)
+- [macOS 0.2 本机干净应用状态验收](development/macos-clean-install-acceptance-20261210.md)
+- [设置生效与默认值核对](development/settings-audit-20261209.md)
+- [Flutter 看图启动优化方案](development/flutter-startup-optimization-plan.md)
+- [Flutter 启动优化实施与验证](development/flutter-startup-results-20261204.md)
+- [Flutter 三批优化后的冷启动复测](development/flutter-startup-benchmark-20261204.md)
 
 ## 发布资料
 
 - [分发范围与待完成事项](release/distribution.md)
+- [macOS 社区预览、签名、公证与 Homebrew Cask](release/macos-distribution.md)
 - [Windows 预览版验收](release/windows-preview-acceptance.md)
 - [压缩包分发许可](release/archive-licensing.md)
 - [开源许可维护](release/open-source-licenses.md)

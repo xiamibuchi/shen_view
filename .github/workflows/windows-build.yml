@@ -15,6 +15,15 @@ on:
       static-checked:
         type: boolean
         default: false
+      test-group:
+        type: string
+        default: all
+      validation-mode:
+        type: string
+        default: full
+      commit-compat:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -46,7 +55,7 @@ jobs:
   windows:
     name: Windows checks and portable
     needs: [sdk-plan, native]
-    if: always() && needs.sdk-plan.result == 'success' && (needs.native.result == 'success' || needs.native.result == 'skipped')
+    if: ${{ !cancelled() && needs.sdk-plan.result == 'success' && (needs.native.result == 'success' || needs.native.result == 'skipped') }}
     runs-on: windows-2025
     timeout-minutes: 90
     defaults:
@@ -59,6 +68,25 @@ jobs:
           fetch-depth: 0
           lfs: true
           persist-credentials: false
+      - name: Select affected validation
+        if: inputs.validation-mode == 'affected'
+        env:
+          CI_BASE_SHA: ${{ inputs.base-sha }}
+        run: |
+          New-Item -ItemType Directory -Force artifacts/ci | Out-Null
+          python tool/check/affected_ci.py --base $env:CI_BASE_SHA --head HEAD --platform windows --output artifacts/ci/affected-plan.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Test commit validator and hooks on Windows
+        if: inputs.commit-compat
+        shell: bash
+        run: sh tool/check/commit_message_test.sh
+      - name: Ensure unzip for Flutter setup
+        shell: pwsh
+        run: |
+          if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) {
+            choco install unzip -y --no-progress
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           flutter-version: '3.47.9'
@@ -147,6 +175,12 @@ jobs:
         with:
           name: ${{ inputs.artifact-name }}-native-ffmpeg
           path: artifacts/sdk-candidate
+      - name: Restore dependency SDK cache
+        id: sdk-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          key: windows-dependency-sdk-v1-${{ hashFiles('third_party/native-sdk.lock.json', 'third_party/native-sdk/**', 'tool/build/native_sdk.ps1') }}
+          path: build/native-sdk
       - name: Restore and verify dependency SDK
         env:
           SDK_CANDIDATE: ${{ needs.sdk-plan.outputs.build }}
@@ -156,6 +190,34 @@ jobs:
           } else {
             ./tool/ci/native-sdk.ps1
           }
+      - name: Save verified dependency SDK
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          key: ${{ steps.sdk-cache.outputs.cache-primary-key }}
+          path: build/native-sdk
+      - name: Identify native build caches
+        id: native-keys
+        run: ./tool/ci/native-cache.ps1 -Action Keys
+      - name: Restore HDR helpers
+        id: hdr-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          key: ${{ steps.native-keys.outputs.hdr }}
+          path: |
+            build/hdr-codecs/bin
+            build/hdr-codecs/licenses
+            build/hdr-codecs/cache-manifest.json
+      - name: Restore FFmpeg runtime and link inputs
+        id: ffmpeg-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          key: ${{ steps.native-keys.outputs.ffmpeg }}
+          path: |
+            build/ffmpeg/windows-x64/runtime
+            build/ffmpeg/windows-x64/install
+            build/ffmpeg/windows-x64/sysroot
+            build/ffmpeg/windows-x64/cache-manifest.json
       - name: Prepare dependencies and generated source
         env:
           CI_BASE_SHA: ${{ inputs.base-sha }}
@@ -166,6 +228,27 @@ jobs:
         run: |
           & ./tool/ci/windows.ps1 -Phase Build *>&1 | Tee-Object -FilePath (Join-Path $env:GITHUB_WORKSPACE 'artifacts/ci/build.log')
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Verify native build outputs
+        run: ./tool/ci/native-cache.ps1 -Action Verify
+      - name: Save verified HDR helpers
+        if: steps.hdr-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          key: ${{ steps.hdr-cache.outputs.cache-primary-key }}
+          path: |
+            build/hdr-codecs/bin
+            build/hdr-codecs/licenses
+            build/hdr-codecs/cache-manifest.json
+      - name: Save verified FFmpeg runtime and link inputs
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          key: ${{ steps.ffmpeg-cache.outputs.cache-primary-key }}
+          path: |
+            build/ffmpeg/windows-x64/runtime
+            build/ffmpeg/windows-x64/install
+            build/ffmpeg/windows-x64/sysroot
+            build/ffmpeg/windows-x64/cache-manifest.json
       - name: Save verified downloads
         if: steps.downloads-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -173,13 +256,23 @@ jobs:
           key: ${{ steps.downloads-cache.outputs.cache-primary-key }}
           path: |
             build/windows-codecs/downloads
-      - name: Flutter tests and native smoke
+      - name: Flutter tests and affected native checks
+        env:
+          TEST_GROUP: ${{ inputs.test-group }}
         run: |
-          & ./tool/ci/windows.ps1 -Phase Test -StaticChecked:('${{ inputs.static-checked }}' -eq 'true') *>&1 | Tee-Object -FilePath (Join-Path $env:GITHUB_WORKSPACE 'artifacts/ci/tests.log')
+          if ('${{ inputs.validation-mode }}' -eq 'affected') {
+            & ./tool/ci/windows.ps1 -Phase Test -AffectedPlan (Join-Path $env:GITHUB_WORKSPACE 'artifacts/ci/affected-plan.json') -StaticChecked:('${{ inputs.static-checked }}' -eq 'true') *>&1 | Tee-Object -FilePath (Join-Path $env:GITHUB_WORKSPACE 'artifacts/ci/tests.log')
+          } else {
+            & ./tool/ci/windows.ps1 -Phase Test -TestGroup $env:TEST_GROUP -StaticChecked:('${{ inputs.static-checked }}' -eq 'true') *>&1 | Tee-Object -FilePath (Join-Path $env:GITHUB_WORKSPACE 'artifacts/ci/tests.log')
+          }
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Package and verify portable
         run: |
-          & ./tool/ci/windows.ps1 -Phase Package *>&1 | Tee-Object -FilePath (Join-Path $env:GITHUB_WORKSPACE 'artifacts/ci/package.log')
+          if ('${{ inputs.validation-mode }}' -eq 'affected') {
+            & ./tool/ci/windows.ps1 -Phase Package -AffectedPlan (Join-Path $env:GITHUB_WORKSPACE 'artifacts/ci/affected-plan.json') *>&1 | Tee-Object -FilePath (Join-Path $env:GITHUB_WORKSPACE 'artifacts/ci/package.log')
+          } else {
+            & ./tool/ci/windows.ps1 -Phase Package *>&1 | Tee-Object -FilePath (Join-Path $env:GITHUB_WORKSPACE 'artifacts/ci/package.log')
+          }
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Upload portable and build records
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

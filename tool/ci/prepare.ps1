@@ -15,7 +15,14 @@ function Invoke-CiPreparation([string]$Flutter) {
     $changed = @(& git -C $RepositoryRoot diff --name-only --diff-filter=ACMR $base -- '*.dart')
     if ($LASTEXITCODE) { throw 'Cannot list changed Dart files' }
     $files = @($changed | ForEach-Object { Join-Path $RepositoryRoot $_ } | Where-Object { Test-Path -LiteralPath $_ })
-    if ($files.Count) { Run $dart (@('format','--output=none','--set-exit-if-changed') + $files) }
+    if ($files.Count) {
+      # Windows command lines are limited; release PRs can touch many Dart files.
+      $chunkSize = 50
+      for ($offset = 0; $offset -lt $files.Count; $offset += $chunkSize) {
+        $chunk = @($files | Select-Object -Skip $offset -First $chunkSize)
+        Run $dart (@('format','--output=none','--set-exit-if-changed') + $chunk)
+      }
+    }
     Run git @('diff','--exit-code','--','lib/l10n','lib/src/application/license_exclusions.g.dart','pubspec.lock')
   } finally { Pop-Location }
 }

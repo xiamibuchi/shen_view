@@ -615,25 +615,34 @@ class _SettingsPageState extends State<SettingsPage> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 22, 24, 18),
+              padding: const EdgeInsets.only(top: 22, bottom: 18),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  AppSearchText(
-                    all
-                        ? _copy('恢复所有设置？', 'Reset all settings?')
-                        : _copy('恢复本页默认？', 'Reset this page?'),
-                    style: AppTextStyles.sectionTitle.copyWith(
-                      color: tokens.textPrimary,
-                      height: 1.3,
-                      fontWeight: FontWeight.w600,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppTokens.space5,
+                    ),
+                    child: AppSearchText(
+                      all
+                          ? _copy('恢复所有设置？', 'Reset all settings?')
+                          : _copy('恢复本页默认？', 'Reset this page?'),
+                      style: AppTextStyles.sectionTitle.copyWith(
+                        color: tokens.textPrimary,
+                        height: 1.3,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 10),
                   Flexible(
                     child: SingleChildScrollView(
+                      key: const ValueKey('settings.resetScroll'),
                       primary: false,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppTokens.space5,
+                      ),
                       child: AppSearchText(
                         all
                             ? _copy(
@@ -652,23 +661,30 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                   ),
                   const SizedBox(height: 20),
-                  AppDialogActions(
-                    children: [
-                      AppButton(
-                        label: AppLocalizations.of(dialogContext)!.cancel,
-                        variant: AppButtonVariant.neutral,
-                        autofocus: true,
-                        onPressed: () => Navigator.of(dialogContext).pop(false),
-                      ),
-                      AppButton(
-                        label: all
-                            ? _copy('恢复所有设置', 'Reset all')
-                            : _copy('恢复默认', 'Reset'),
-                        variant: AppButtonVariant.accent,
-                        leadingIcon: FluentIcons.arrow_reset_20_regular,
-                        onPressed: () => Navigator.of(dialogContext).pop(true),
-                      ),
-                    ],
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppTokens.space5,
+                    ),
+                    child: AppDialogActions(
+                      children: [
+                        AppButton(
+                          label: AppLocalizations.of(dialogContext)!.cancel,
+                          variant: AppButtonVariant.neutral,
+                          autofocus: true,
+                          onPressed: () =>
+                              Navigator.of(dialogContext).pop(false),
+                        ),
+                        AppButton(
+                          label: all
+                              ? _copy('恢复所有设置', 'Reset all')
+                              : _copy('恢复默认', 'Reset'),
+                          variant: AppButtonVariant.accent,
+                          leadingIcon: FluentIcons.arrow_reset_20_regular,
+                          onPressed: () =>
+                              Navigator.of(dialogContext).pop(true),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -749,7 +765,7 @@ class _SettingsPageState extends State<SettingsPage> {
       width: width,
       padding: EdgeInsets.fromLTRB(
         compact ? 12 : 16,
-        14,
+        Theme.of(context).platform == TargetPlatform.macOS ? 44 : 14,
         compact ? 12 : 16,
         12,
       ),
@@ -1972,9 +1988,14 @@ class _SettingsPageState extends State<SettingsPage> {
                 linkLabel: l10n.archiveSortSettings,
                 onPressed: _openArchiveSortSettings,
               ),
-              value: _settings.sortOrder,
+              value: normalizeFolderSortOrder(
+                _settings.sortOrder,
+                Theme.of(context).platform,
+              ),
               items: {
-                for (final item in sortOrderOptions)
+                for (final item in folderSortOrderOptions(
+                  Theme.of(context).platform,
+                ))
                   item: localizedSortOrderLabel(l10n, item),
               },
               onChanged: (value) =>

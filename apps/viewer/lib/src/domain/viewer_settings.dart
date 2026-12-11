@@ -1,7 +1,8 @@
 import 'dart:convert';
 import 'dart:developer' as developer;
 
-import 'package:flutter/foundation.dart' show mapEquals;
+import 'package:flutter/foundation.dart'
+    show mapEquals, defaultTargetPlatform, TargetPlatform;
 
 import '../application/app_config_store.dart';
 import 'comic_layout_direction.dart';
@@ -57,7 +58,7 @@ class ViewerSettings {
     this.watchFolderChanges = true,
     this.recentOpenEnabled = true,
     this.recentOpenLimit = 20,
-    this.openRecentOnNewWindow = false,
+    this.openRecentOnNewWindow = true,
     this.readingDirection = ReadingDirection.leftToRight,
     this.comicLayoutDirection = ComicLayoutDirection.vertical,
     this.alwaysOnTop = false,
@@ -69,7 +70,11 @@ class ViewerSettings {
     this.showThumbnailFileNames = true,
     this.thumbnailPrefetchMode = ThumbnailPrefetchMode.automatic,
     this.showBottomBar = true,
-    this.showDirectoryPanel = true,
+    this.showThumbnails = false,
+    this.showInfoPanel = false,
+    this.showBorderlessInfoPanel = false,
+    this.borderless = false,
+    this.showDirectoryPanel = false,
     this.pinDirectoryPanel = false,
     this.directoryPanelWidth = defaultDirectoryPanelWidth,
     this.autoHdr = true,
@@ -149,6 +154,10 @@ class ViewerSettings {
   final bool showThumbnailFileNames;
   final ThumbnailPrefetchMode thumbnailPrefetchMode;
   final bool showBottomBar;
+  final bool showThumbnails;
+  final bool showInfoPanel;
+  final bool showBorderlessInfoPanel;
+  final bool borderless;
   final bool showDirectoryPanel;
   final bool pinDirectoryPanel;
   final double directoryPanelWidth;
@@ -178,8 +187,15 @@ class ViewerSettings {
   static Future<ViewerSettings> load({AppConfigStore? store}) async {
     final configStore = store ?? AppConfigStore();
     final config = await configStore.readOrEmpty();
+    return fromConfig(config);
+  }
+
+  static ViewerSettings fromConfig(
+    Map<String, dynamic> config, {
+    TargetPlatform? platform,
+  }) {
     try {
-      return _fromConfig(config);
+      return _fromConfig(config).forPlatform(platform ?? defaultTargetPlatform);
     } catch (error, stack) {
       developer.log(
         'Unable to parse settings; using defaults.',
@@ -189,6 +205,11 @@ class ViewerSettings {
       );
       return const ViewerSettings();
     }
+  }
+
+  ViewerSettings forPlatform(TargetPlatform platform) {
+    final order = normalizeFolderSortOrder(sortOrder, platform);
+    return order == sortOrder ? this : copyWith(sortOrder: order);
   }
 
   static ViewerSettings _fromConfig(Map<String, dynamic> config) {
@@ -249,7 +270,7 @@ class ViewerSettings {
       watchFolderChanges: settings['watchFolderChanges'] != false,
       recentOpenEnabled: settings['recentOpenEnabled'] != false,
       recentOpenLimit: _readBudget(settings['recentOpenLimit'], 20, 5, 100),
-      openRecentOnNewWindow: settings['openRecentOnNewWindow'] == true,
+      openRecentOnNewWindow: settings['openRecentOnNewWindow'] != false,
       readingDirection: _readEnum(
         ReadingDirection.values,
         settings['readingDirection'],
@@ -268,7 +289,11 @@ class ViewerSettings {
       comicUniformSize: settings['comicUniformSize'] != false,
       showThumbnailFileNames: settings['showThumbnailFileNames'] != false,
       showBottomBar: settings['showBottomBar'] != false,
-      showDirectoryPanel: settings['showDirectoryPanel'] != false,
+      showThumbnails: settings['showThumbnails'] == true,
+      showInfoPanel: settings['showInfoPanel'] == true,
+      showBorderlessInfoPanel: settings['showBorderlessInfoPanel'] == true,
+      borderless: settings['borderless'] == true,
+      showDirectoryPanel: settings['showDirectoryPanel'] == true,
       pinDirectoryPanel: settings['pinDirectoryPanel'] == true,
       directoryPanelWidth: normalizeDirectoryPanelWidth(
         settings['directoryPanelWidth'],
@@ -371,6 +396,10 @@ class ViewerSettings {
     'comicUniformSize': comicUniformSize,
     'showThumbnailFileNames': showThumbnailFileNames,
     'showBottomBar': showBottomBar,
+    'showThumbnails': showThumbnails,
+    'showInfoPanel': showInfoPanel,
+    'showBorderlessInfoPanel': showBorderlessInfoPanel,
+    'borderless': borderless,
     'showDirectoryPanel': showDirectoryPanel,
     'pinDirectoryPanel': pinDirectoryPanel,
     'directoryPanelWidth': normalizeDirectoryPanelWidth(directoryPanelWidth),
@@ -469,6 +498,10 @@ class ViewerSettings {
     bool? comicUniformSize,
     bool? showThumbnailFileNames,
     bool? showBottomBar,
+    bool? showThumbnails,
+    bool? showInfoPanel,
+    bool? showBorderlessInfoPanel,
+    bool? borderless,
     bool? showDirectoryPanel,
     bool? pinDirectoryPanel,
     double? directoryPanelWidth,
@@ -526,6 +559,11 @@ class ViewerSettings {
       showThumbnailFileNames:
           showThumbnailFileNames ?? this.showThumbnailFileNames,
       showBottomBar: showBottomBar ?? this.showBottomBar,
+      showThumbnails: showThumbnails ?? this.showThumbnails,
+      showInfoPanel: showInfoPanel ?? this.showInfoPanel,
+      showBorderlessInfoPanel:
+          showBorderlessInfoPanel ?? this.showBorderlessInfoPanel,
+      borderless: borderless ?? this.borderless,
       showDirectoryPanel: showDirectoryPanel ?? this.showDirectoryPanel,
       pinDirectoryPanel: pinDirectoryPanel ?? this.pinDirectoryPanel,
       directoryPanelWidth: directoryPanelWidth ?? this.directoryPanelWidth,
@@ -589,6 +627,10 @@ class ViewerSettings {
       other.comicUniformSize == comicUniformSize &&
       other.showThumbnailFileNames == showThumbnailFileNames &&
       other.showBottomBar == showBottomBar &&
+      other.showThumbnails == showThumbnails &&
+      other.showInfoPanel == showInfoPanel &&
+      other.showBorderlessInfoPanel == showBorderlessInfoPanel &&
+      other.borderless == borderless &&
       other.showDirectoryPanel == showDirectoryPanel &&
       other.pinDirectoryPanel == pinDirectoryPanel &&
       other.directoryPanelWidth == directoryPanelWidth &&
@@ -647,6 +689,10 @@ class ViewerSettings {
     comicUniformSize,
     showThumbnailFileNames,
     showBottomBar,
+    showThumbnails,
+    showInfoPanel,
+    showBorderlessInfoPanel,
+    borderless,
     showDirectoryPanel,
     pinDirectoryPanel,
     directoryPanelWidth,

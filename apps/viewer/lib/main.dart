@@ -5,11 +5,13 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'l10n/app_localizations.dart';
 import 'src/application/locale_controller.dart';
 import 'src/application/app_info.dart';
+import 'src/application/startup_trace.dart';
 import 'src/application/app_instance_coordinator.dart';
 import 'src/application/desktop_instance_platform.dart';
 import 'src/presentation/components/app_button.dart';
@@ -22,13 +24,41 @@ import 'src/domain/viewer_settings.dart';
 import 'src/presentation/theme/app_theme.dart';
 import 'src/presentation/theme_demo_page.dart';
 import 'src/presentation/viewer_page.dart';
+import 'src/presentation/startup_presentation_marker.dart';
 
 export 'src/presentation/viewer_page.dart' show ViewerPage;
 export 'src/presentation/components/form_components.dart';
 
+class _StartupBinding extends WidgetsFlutterBinding {
+  bool preparingHiddenWindow = Platform.isMacOS;
+
+  // AppKit reports a hidden lifecycle until the window is ordered on screen.
+  // The viewer still needs frames to lay out its shell before the window opens.
+  @override
+  bool get framesEnabled => preparingHiddenWindow || super.framesEnabled;
+}
+
 Future<void> main(List<String> arguments) async {
-  WidgetsFlutterBinding.ensureInitialized();
-  await windowManager.ensureInitialized();
+  StartupTrace.mark('dart.main');
+  final binding = _StartupBinding();
+  if (StartupTrace.compiled) StartupTrace.initialize();
+  StartupTrace.mark('dart.binding_ready');
+  final store = AppConfigStore();
+  StartupTrace.mark('dart.settings.begin');
+  final configFuture = store.readOrEmpty();
+  final windowReady = windowManager.ensureInitialized();
+  var request = AppLaunchRequest.fromArguments(arguments);
+  final nativeRequests = <List<String>>[];
+  DesktopInstancePlatform.listen(nativeRequests.add);
+  final initialFilesFuture = DesktopInstancePlatform.takeInitialFiles();
+  if (Platform.isMacOS) {
+    // ShenView runs without App Sandbox; file_picker otherwise requires
+    // sandbox-only file access entitlements before showing any panel.
+    await FilePicker.skipEntitlementsChecks();
+  }
+  StartupTrace.mark('dart.file_picker_ready');
+  await windowReady;
+  StartupTrace.mark('dart.window_manager_ready');
   const themeDemoBuild = bool.fromEnvironment(
     'SHENVIEW_THEME_DEMO',
     defaultValue: false,
@@ -50,21 +80,26 @@ Future<void> main(List<String> arguments) async {
     // (for example Explorer) takes focus.
     backgroundColor: Color(0xFF1D201D),
   );
-  final store = AppConfigStore();
-  final initialSettings = await ViewerSettings.load(store: store);
-  var request = AppLaunchRequest.fromArguments(arguments);
+  final initialConfig = await configFuture;
+  final initialSettings = ViewerSettings.fromConfig(initialConfig);
+  StartupTrace.mark('dart.settings.end');
   AppInstanceCoordinator? instances;
-  final nativeRequests = <List<String>>[];
-  DesktopInstancePlatform.listen(nativeRequests.add);
-  final initialFiles = await DesktopInstancePlatform.takeInitialFiles();
+  final initialFiles = await initialFilesFuture;
   if (initialFiles.isNotEmpty) request = AppLaunchRequest(paths: initialFiles);
+  StartupTrace.mark('dart.initial_files_ready');
   try {
     if (!themeDemo) {
+      StartupTrace.mark('dart.instances.begin');
       instances = await AppInstanceCoordinator.start(
         config: store,
         request: request,
         allowActivation: DesktopInstancePlatform.allowActivation,
+        reuseHiddenWindow: Platform.isWindows,
+        forceNewWindow: arguments
+            .takeWhile((argument) => argument != '--')
+            .contains('--new-window'),
       );
+      StartupTrace.mark('dart.instances.end');
       if (instances == null) {
         // Let the desktop runner release its engine and platform resources.
         await ServicesBinding.instance.exitApplication(ui.AppExitType.required);
@@ -80,6 +115,7 @@ Future<void> main(List<String> arguments) async {
   } catch (error) {
     debugPrint('Instance startup failed: $error');
     final chinese = Platform.localeName.startsWith('zh');
+    await windowManager.waitUntilReadyToShow(options);
     runApp(
       MaterialApp(
         theme: AppTheme.dark(),
@@ -108,23 +144,24 @@ Future<void> main(List<String> arguments) async {
         ),
       ),
     );
-    await windowManager.waitUntilReadyToShow(options, () async {
-      await windowManager.show();
-    });
+    await binding.waitUntilFirstFrameRasterized;
+    await windowManager.show();
+    binding.preparingHiddenWindow = false;
     return;
   }
+  StartupTrace.mark('dart.window_ready.begin');
   await windowManager.waitUntilReadyToShow(options);
+  StartupTrace.mark('dart.window_ready.end');
   final placement = themeDemo
       ? null
       : WindowPlacementController(WindowPlacementStore(store));
   try {
-    await placement?.restore();
+    StartupTrace.mark('dart.placement.begin');
+    await placement?.restore(initialConfig: initialConfig);
+    StartupTrace.mark('dart.placement.end');
   } catch (error) {
     debugPrint('Unable to restore window placement: $error');
   }
-  await windowManager.show();
-  await windowManager.focus();
-  await placement?.start();
   final localeController = AppLocaleController();
   localeController.setPreference(initialSettings.localeCode);
   void updateWindowTitle() {
@@ -135,6 +172,8 @@ Future<void> main(List<String> arguments) async {
 
   localeController.addListener(updateWindowTitle);
   updateWindowTitle();
+  binding.deferFirstFrame();
+  StartupTrace.mark('dart.run_app');
   runApp(
     ShenViewApp(
       initialPath: themeDemo || request.paths.isEmpty
@@ -147,10 +186,18 @@ Future<void> main(List<String> arguments) async {
       localeController: localeController,
       initialThemeMode: initialSettings.themeMode,
       initialSettings: initialSettings,
+      onStartupReady: binding.allowFirstFrame,
       configStore: store,
       themeDemo: themeDemo,
     ),
   );
+  if (themeDemo) binding.allowFirstFrame();
+  await binding.waitUntilFirstFrameRasterized;
+  await windowManager.show();
+  binding.preparingHiddenWindow = false;
+  StartupTrace.mark('dart.window_shown');
+  await windowManager.focus();
+  await placement?.start();
 }
 
 class ShenViewApp extends StatefulWidget {
@@ -164,6 +211,7 @@ class ShenViewApp extends StatefulWidget {
     this.localeController,
     this.initialThemeMode = ViewerThemeMode.dark,
     this.initialSettings,
+    this.onStartupReady,
     this.configStore,
     this.themeDemo = false,
   });
@@ -176,6 +224,7 @@ class ShenViewApp extends StatefulWidget {
   final AppLocaleController? localeController;
   final ViewerThemeMode initialThemeMode;
   final ViewerSettings? initialSettings;
+  final VoidCallback? onStartupReady;
   final AppConfigStore? configStore;
   final bool themeDemo;
 
@@ -212,6 +261,9 @@ class _ShenViewAppState extends State<ShenViewApp> {
 
   Widget _buildApp(AppLocaleController? controller) {
     final app = MaterialApp(
+      builder: StartupTrace.compiled
+          ? (context, child) => StartupPresentationMarker(child: child!)
+          : null,
       debugShowCheckedModeBanner: false,
       onGenerateTitle: (context) => AppLocalizations.of(context)!.appTitle,
       locale: controller?.locale,
@@ -230,6 +282,8 @@ class _ShenViewAppState extends State<ShenViewApp> {
           ? const ThemeDemoPage()
           : ViewerPage(
               initialSettings: widget.initialSettings,
+              onStartupReady: widget.onStartupReady,
+              keepProcessOnClose: Platform.isMacOS || Platform.isWindows,
               configStore: widget.configStore,
               initialPath: widget.initialPath,
               instanceCoordinator: widget.instanceCoordinator,

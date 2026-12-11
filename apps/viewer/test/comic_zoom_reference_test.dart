@@ -1,3 +1,6 @@
+@Tags(['native'])
+library;
+
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
@@ -136,6 +139,8 @@ Future<void> _pumpViewer(WidgetTester tester, Directory directory) async {
         configStore: AppConfigStore(filePath: '${directory.path}/viewer.json'),
         initialPath: '${directory.path}/a-icon.svg',
         initialSettings: const ViewerSettings(
+          openRecentOnNewWindow: false,
+          showThumbnails: true,
           showDirectoryPanel: false,
           sortOrder: SortOrder.nameAscending,
         ),
@@ -143,6 +148,21 @@ Future<void> _pumpViewer(WidgetTester tester, Directory directory) async {
     ),
   );
   await _pumpUntil(tester, find.byType(ZoomableViewport));
+  for (var attempt = 0; attempt < 100; attempt++) {
+    final bar = tester.widget<ViewerBottomBar>(find.byType(ViewerBottomBar));
+    if (!bar.controller.isIndexing && !bar.controller.navigationPending) break;
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+  expect(
+    tester
+        .widget<ViewerBottomBar>(find.byType(ViewerBottomBar))
+        .controller
+        .entries,
+    hasLength(2),
+  );
 }
 
 Future<void> _selectMode(WidgetTester tester, String label) async {

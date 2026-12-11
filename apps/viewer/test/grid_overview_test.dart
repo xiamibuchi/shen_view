@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shen_view/l10n/app_localizations.dart';
@@ -149,11 +150,37 @@ void main() {
             .descendant(of: find.byKey(key), matching: find.byType(Scrollbar))
             .first,
       );
+      final scroll = scrollbar.controller!;
+      final grid = find.byKey(const ValueKey('grid.images'));
+      final center = tester.getCenter(grid);
+      await tester.sendEventToBinding(
+        PointerScrollEvent(position: center, scrollDelta: const Offset(0, 200)),
+      );
+      await tester.pump();
+      expect(scroll.offset, closeTo(100, 1));
+      scroll.jumpTo(0);
+      await tester.pump();
+
+      final trackpad = await tester.createGesture(
+        kind: PointerDeviceKind.trackpad,
+      );
+      await trackpad.panZoomStart(center);
+      for (var sample = 1; sample <= 6; sample++) {
+        await trackpad.panZoomUpdate(
+          center,
+          pan: Offset(0, -30.0 * sample),
+          timeStamp: Duration(milliseconds: sample * 4),
+        );
+      }
+      final dragDistance = scroll.offset;
+      expect(dragDistance, greaterThan(60));
+      await trackpad.panZoomEnd(timeStamp: const Duration(milliseconds: 28));
+      await tester.pumpAndSettle();
+      expect(scroll.offset - dragDistance, lessThan(400));
+
       scrollbar.controller!.jumpTo(1200);
       await tester.pump();
-      final gridRect = tester.getRect(
-        find.byKey(const ValueKey('grid.images')),
-      );
+      final gridRect = tester.getRect(grid);
       for (final next in [
         [entry(1000), ...entries],
         entries.reversed.toList(),
@@ -186,6 +213,7 @@ void main() {
       resources.dispose();
       expect(tester.takeException(), isNull);
     },
+    variant: const TargetPlatformVariant({TargetPlatform.macOS}),
   );
 }
 

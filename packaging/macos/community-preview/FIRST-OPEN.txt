@@ -1,0 +1,42 @@
+ShenView @SHORT_VERSION@ (build @BUILD_NUMBER@) - Community Preview
+====================================================================
+
+This DMG is ad-hoc signed and not notarized by Apple. macOS Gatekeeper may
+block the first launch.
+
+First open
+1. Compare this DMG SHA256 with the published
+   ShenView-@RELEASE_VERSION@-macos-arm64-SHA256SUMS.txt asset.
+2. Open the DMG, drag ShenView.app to Applications, then try to open it.
+3. If macOS blocks it, open System Settings > Privacy & Security, scroll to
+   Security, click "Open Anyway", authenticate, and open ShenView again.
+4. Only allow the app if you trust this download and its source.
+
+Do not disable Gatekeeper globally, install unknown root certificates, or
+treat removing the quarantine attribute as an official installation step.
+If you do not want to approve the app manually, build from source or wait for
+a signed and notarized release.
+
+Source commit: @SOURCE_COMMIT@
+Build instructions:
+https://github.com/xiamibuchi/shen_view/blob/@SOURCE_COMMIT@/docs/development/getting-started.md
+
+
+社区预览说明
+============
+
+本 DMG 使用 ad-hoc 签名，未经过 Apple 公证，macOS Gatekeeper 可能拦截首次启动。
+
+首次打开
+1. 用发布页的 ShenView-@RELEASE_VERSION@-macos-arm64-SHA256SUMS.txt 核对 DMG 的 SHA256。
+2. 打开 DMG，把 ShenView.app 拖入 Applications，然后尝试启动。
+3. 如果被拦截，打开“系统设置 → 隐私与安全性”，在“安全性”区域点“仍要打开”，
+   完成系统认证后再次启动。
+4. 仅在信任下载来源和文件内容时允许运行。
+
+不要全局关闭 Gatekeeper、安装未知根证书，或把删除 quarantine 属性当作官方安装步骤。
+如果不想手动允许，可以从源码构建，或等待签名并公证的版本。
+
+源码提交：@SOURCE_COMMIT@
+构建说明：
+https://github.com/xiamibuchi/shen_view/blob/@SOURCE_COMMIT@/docs/development/getting-started.md

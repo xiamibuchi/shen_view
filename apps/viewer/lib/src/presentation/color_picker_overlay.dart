@@ -99,15 +99,23 @@ class _ColorPickerOverlayState extends State<ColorPickerOverlay> {
                 ),
                 child: _surface(
                   Padding(
-                    padding: EdgeInsets.all(compact ? 8 : 12),
+                    padding: EdgeInsets.symmetric(vertical: compact ? 8 : 12),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        _header(),
+                        Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: compact ? 8 : 12,
+                          ),
+                          child: _header(),
+                        ),
                         Flexible(
                           child: SingleChildScrollView(
                             key: const ValueKey('colorPicker.scroll'),
                             controller: _scrollController,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: compact ? 8 : 12,
+                            ),
                             child: _card(compact: compact),
                           ),
                         ),

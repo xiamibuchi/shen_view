@@ -5,6 +5,38 @@ import 'package:flutter/services.dart';
 /// OS launch/file events stay outside the viewer and its reading state.
 class DesktopInstancePlatform {
   static const _channel = MethodChannel('shenview/app_instance');
+  static const _windowsResidency = MethodChannel('shenview/window_residency');
+
+  static void listenForWindowsWindowActions({
+    required void Function() onClose,
+    required void Function() onReopen,
+    required void Function() onQuit,
+  }) {
+    _windowsResidency.setMethodCallHandler((call) async {
+      switch (call.method) {
+        case 'close':
+          onClose();
+        case 'reopen':
+          onReopen();
+        case 'quit':
+          onQuit();
+      }
+    });
+  }
+
+  static void stopListeningForWindowsWindowActions() =>
+      _windowsResidency.setMethodCallHandler(null);
+
+  static Future<void> enableWindowsWindowRetention() =>
+      _windowsResidency.invokeMethod<void>('enable');
+
+  static Future<void> setWindowsTrayVisible(
+    bool visible, {
+    bool chinese = false,
+  }) => _windowsResidency.invokeMethod<void>(
+    visible ? 'showTray' : 'hideTray',
+    visible ? chinese : null,
+  );
 
   static Future<void> allowActivation(int processId) async {
     if (Platform.isWindows) {

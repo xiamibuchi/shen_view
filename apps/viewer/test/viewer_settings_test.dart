@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/foundation.dart';
 
 import 'package:shen_view/src/application/app_config_store.dart';
 import 'package:shen_view/src/domain/comic_layout_direction.dart';
@@ -8,6 +9,68 @@ import 'package:shen_view/src/domain/folder_browse_mode.dart';
 import 'package:shen_view/src/domain/viewer_settings.dart';
 
 void main() {
+  test('fresh and missing settings use the new startup and panel defaults', () {
+    const defaults = ViewerSettings();
+    for (final settings in [
+      defaults,
+      ViewerSettings.fromConfig({}),
+      ViewerSettings.fromConfig({'settings': <String, Object?>{}}),
+    ]) {
+      expect(settings.openRecentOnNewWindow, isTrue);
+      expect(settings.showDirectoryPanel, isFalse);
+      expect(settings.showThumbnails, isFalse);
+    }
+    final explicit = ViewerSettings.fromConfig({
+      'settings': {
+        'openRecentOnNewWindow': false,
+        'showDirectoryPanel': true,
+        'showThumbnails': true,
+      },
+    });
+    expect(explicit.openRecentOnNewWindow, isFalse);
+    expect(explicit.showDirectoryPanel, isTrue);
+    expect(explicit.showThumbnails, isTrue);
+    expect(
+      ViewerSettings.fromConfig({'settings': explicit.toJson()}),
+      explicit,
+    );
+  });
+
+  test(
+    'macOS legacy folder order becomes local name sorting; Windows retains it',
+    () {
+      final config = <String, dynamic>{
+        'settings': {'sortOrder': 'fileSystem'},
+      };
+      expect(
+        ViewerSettings.fromConfig(
+          config,
+          platform: TargetPlatform.macOS,
+        ).sortOrder,
+        SortOrder.nameAscending,
+      );
+      expect(
+        ViewerSettings.fromConfig(
+          config,
+          platform: TargetPlatform.windows,
+        ).sortOrder,
+        SortOrder.fileSystem,
+      );
+      expect(
+        folderSortOrderOptions(TargetPlatform.macOS),
+        archiveSortOrderOptions,
+      );
+      expect(
+        folderSortOrderOptions(TargetPlatform.windows),
+        contains(SortOrder.fileSystem),
+      );
+      for (final order in archiveSortOrderOptions) {
+        final settings = ViewerSettings(sortOrder: order);
+        expect(settings.forPlatform(TargetPlatform.macOS).sortOrder, order);
+      }
+    },
+  );
+
   for (final field in ['sortOrder', 'comicPageGap', 'both']) {
     test(
       'invalid $field types fall back without discarding valid settings',
@@ -168,7 +231,12 @@ void main() {
       },
     });
     final validated = await ViewerSettings.load(store: store);
-    expect(validated.sortOrder, SortOrder.fileSystem);
+    expect(
+      validated.sortOrder,
+      defaultTargetPlatform == TargetPlatform.macOS
+          ? SortOrder.nameAscending
+          : SortOrder.fileSystem,
+    );
     expect(validated.archiveSortOrder, SortOrder.nameAscending);
     expect(validated.fileNameSortMode, FileNameSortMode.natural);
     final changed = validated.copyWith(
@@ -222,11 +290,11 @@ void main() {
     addTearDown(() => directory.delete(recursive: true));
     final store = AppConfigStore(filePath: '${directory.path}/config.json');
     const original = ViewerSettings(archiveContinuousReading: false);
-    expect(original.showDirectoryPanel, isTrue);
+    expect(original.showDirectoryPanel, isFalse);
     expect(original.pinDirectoryPanel, isFalse);
     expect(
       (await ViewerSettings.load(store: store)).showDirectoryPanel,
-      isTrue,
+      isFalse,
     );
     await store.update(
       (config) => {
@@ -235,18 +303,23 @@ void main() {
       },
     );
     final loaded = await ViewerSettings.load(store: store);
-    expect(loaded.showDirectoryPanel, isTrue);
+    expect(loaded.showDirectoryPanel, isFalse);
     expect(loaded.pinDirectoryPanel, isTrue);
     await original.save(store: store);
     expect(
       (await ViewerSettings.load(store: store)).pinDirectoryPanel,
       isFalse,
     );
-    final pinned = original.copyWith(pinDirectoryPanel: true);
+    final pinned = original.copyWith(
+      pinDirectoryPanel: true,
+      showDirectoryPanel: true,
+    );
     await pinned.save(store: store);
     expect(await ViewerSettings.load(store: store), pinned);
     expect((await ViewerSettings.load(store: store)).hashCode, pinned.hashCode);
-    await pinned.copyWith(pinDirectoryPanel: false).save(store: store);
+    await pinned
+        .copyWith(pinDirectoryPanel: false, showDirectoryPanel: false)
+        .save(store: store);
     expect(await ViewerSettings.load(store: store), original);
     final hidden = pinned.copyWith(showDirectoryPanel: false);
     expect(hidden, isNot(pinned));

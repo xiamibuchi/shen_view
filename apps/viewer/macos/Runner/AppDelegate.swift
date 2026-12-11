@@ -1,16 +1,39 @@
 import Cocoa
 import FlutterMacOS
 import UniformTypeIdentifiers
+import os.signpost
+import Darwin
 
 @main
 class AppDelegate: FlutterAppDelegate {
   private var instanceChannel: FlutterMethodChannel?
   private var externalOpen: ExternalOpenBridge?
+  private var fileOperations: FileOperationsBridge?
+  private var macIntegration: MacIntegrationBridge?
   private var pendingFiles: [String] = []
   private var dartReady = false
 
+  override init() {
+    super.init()
+    // Configure workers before Flutter creates its engine and caches the environment.
+    if getenv("VK_DRIVER_FILES") == nil && getenv("VK_ICD_FILENAMES") == nil,
+       let driver = Bundle.main.resourceURL?.appendingPathComponent("codecs/vulkan/icd.d/MoltenVK_icd.json"),
+       FileManager.default.fileExists(atPath: driver.path) {
+      setenv("VK_DRIVER_FILES", driver.path, 1)
+    }
+  }
+
+  override func applicationDidFinishLaunching(_ notification: Notification) {
+    // Flutter normally starts the engine when the view appears. The first
+    // frame must be prepared while the window is still hidden.
+    let controller = mainFlutterWindow?.contentViewController as? FlutterViewController
+    controller?.engine.run(withEntrypoint: nil)
+  }
+
   func registerInstanceChannel(on controller: FlutterViewController) {
     externalOpen = ExternalOpenBridge(controller: controller)
+    fileOperations = FileOperationsBridge(controller: controller)
+    macIntegration = MacIntegrationBridge(controller: controller)
     let channel = FlutterMethodChannel(name: "shenview/app_instance",
                                       binaryMessenger: controller.engine.binaryMessenger)
     instanceChannel = channel
@@ -44,7 +67,7 @@ class AppDelegate: FlutterAppDelegate {
     receiveFiles(files)
   }
 
-  func application(_ sender: NSApplication, openFiles filenames: [String]) {
+  override func application(_ sender: NSApplication, openFiles filenames: [String]) {
     receiveFiles(filenames)
     sender.reply(toOpenOrPrint: .success)
   }
@@ -57,17 +80,59 @@ class AppDelegate: FlutterAppDelegate {
     }
   }
 
-  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+  override func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
     if dartReady { instanceChannel?.invokeMethod("openFiles", arguments: [String]()) }
-    return true
+    return false
   }
 
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-    return true
+    return false
   }
 
   override func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
     return true
+  }
+}
+
+private final class FileOperationsBridge {
+  private let channel: FlutterMethodChannel
+
+  init(controller: FlutterViewController) {
+    channel = FlutterMethodChannel(name: "shenview/file_operations",
+                                  binaryMessenger: controller.engine.binaryMessenger)
+    channel.setMethodCallHandler { call, result in
+      guard let args = call.arguments as? [String: Any],
+            let path = args["path"] as? String, !path.isEmpty else {
+        result(FlutterError(code: "invalid_arguments", message: "No file selected", details: nil))
+        return
+      }
+      let url = URL(fileURLWithPath: path)
+      guard FileManager.default.fileExists(atPath: path) else {
+        result(FlutterError(code: "file_missing", message: "The file no longer exists", details: nil))
+        return
+      }
+      switch call.method {
+      case "reveal":
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+        result(nil)
+      case "copyFile":
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        if pasteboard.writeObjects([url as NSURL]) {
+          result(nil)
+        } else {
+          result(FlutterError(code: "clipboard_failed", message: "Unable to copy the file", details: nil))
+        }
+      case "trash":
+        do {
+          try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+          result(nil)
+        } catch {
+          result(FlutterError(code: "trash_failed", message: error.localizedDescription, details: nil))
+        }
+      default: result(FlutterMethodNotImplemented)
+      }
+    }
   }
 }
 
@@ -183,5 +248,83 @@ private final class ExternalOpenBridge {
         } else { result(true) }
       }
     }
+  }
+}
+
+// The runtime switch also enables native events before Dart's entry point.
+enum NativeStartupTrace {
+  static let enabled = ProcessInfo.processInfo.environment["SHENVIEW_STARTUP_TRACE"] == "1"
+  private static let log = OSLog(subsystem: "com.shenview.startup", category: "Startup")
+  private static var channel: FlutterMethodChannel?
+  private static var presented = false
+
+  static func mark(_ name: String, uptimeUs: UInt64? = nil, data: [String: Any] = [:]) {
+    guard enabled else { return }
+    os_signpost(.event, log: log, name: "Startup", "%{public}@", name)
+    var event: [String: Any] = [
+      "name": name, "source": "native", "pid": ProcessInfo.processInfo.processIdentifier,
+      "uptimeUs": uptimeUs ?? DispatchTime.now().uptimeNanoseconds / 1000,
+    ]
+    event.merge(data) { _, new in new }
+    if let data = try? JSONSerialization.data(withJSONObject: event),
+       let line = String(data: data, encoding: .utf8) {
+      print("SHENVIEW_TRACE \(line)")
+      fflush(stdout)
+    }
+  }
+
+  static func register(on controller: FlutterViewController) {
+    guard enabled else { return }
+    let bridge = FlutterMethodChannel(name: "shenview/startup_trace",
+                                      binaryMessenger: controller.engine.binaryMessenger)
+    channel = bridge
+    bridge.setMethodCallHandler { [weak controller] call, result in
+      switch call.method {
+      case "clock":
+        result(["enabled": enabled, "uptimeUs": DispatchTime.now().uptimeNanoseconds / 1000])
+      case "snapshot":
+        if enabled, let name = call.arguments as? String {
+          var snapshot = resources()
+          if let window = controller?.view.window {
+            snapshot["windowNumber"] = window.windowNumber
+            snapshot["windowIsKey"] = window.isKeyWindow
+            snapshot["windowIsVisible"] = window.isVisible
+            snapshot["windowIsMiniaturized"] = window.isMiniaturized
+            snapshot["screenScale"] = window.backingScaleFactor
+            snapshot["edrHeadroom"] = window.screen?.maximumExtendedDynamicRangeColorComponentValue
+          }
+          mark(name, data: snapshot)
+        }
+        result(nil)
+      default: result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  private static func resources() -> [String: Any] {
+    var data: [String: Any] = [:]
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+    let status = withUnsafeMutablePointer(to: &info) { pointer in
+      pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+        task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+      }
+    }
+    if status == KERN_SUCCESS {
+      data["rssBytes"] = info.resident_size
+      data["footprintBytes"] = info.phys_footprint
+    }
+    var usage = rusage()
+    if getrusage(RUSAGE_SELF, &usage) == 0 {
+      data["cpuUs"] = Int64(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) * 1_000_000
+        + Int64(usage.ru_utime.tv_usec) + Int64(usage.ru_stime.tv_usec)
+    }
+    return data
+  }
+
+  static func hdrPresented(at time: CFTimeInterval) {
+    guard enabled, !presented, time > 0 else { return }
+    presented = true
+    mark("native.hdr.first_presented", uptimeUs: UInt64(time * 1_000_000))
   }
 }

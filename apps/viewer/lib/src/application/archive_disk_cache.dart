@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
@@ -93,6 +92,9 @@ class ArchiveDiskCache {
   final _references = <String, int>{};
   final _leaseLocks = <String, RandomAccessFile>{};
   Future<void> _tail = Future<void>.value();
+
+  /// Completes after queued maintenance has released its file handles.
+  Future<void> get idle => _tail;
   Future<void>? _initialized;
   bool _pendingSwept = false;
   bool _reclaimAfterRelease = false;
@@ -150,8 +152,7 @@ class ArchiveDiskCache {
       });
 
   Future<T> _exclusive<T>(Future<T> Function() action) {
-    final result = Completer<T>();
-    _tail = _tail.then((_) async {
+    final result = _tail.then((_) async {
       RandomAccessFile? guard;
       try {
         await _initialize();
@@ -177,9 +178,7 @@ class ArchiveDiskCache {
             }
           }
         }
-        result.complete(await action());
-      } catch (error, stack) {
-        result.completeError(error, stack);
+        return await action();
       } finally {
         try {
           await guard?.close();
@@ -188,7 +187,9 @@ class ArchiveDiskCache {
         }
       }
     });
-    return result.future;
+    // A failed operation must not prevent later maintenance from running.
+    _tail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return result;
   }
 
   Future<List<File>> _files() async => [

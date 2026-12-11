@@ -1,3 +1,6 @@
+@Tags(['native'])
+library;
+
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -119,6 +122,8 @@ void main() {
           tester,
           tall: direction == ComicLayoutDirection.vertical,
           settings: ViewerSettings(
+            openRecentOnNewWindow: false,
+            showThumbnails: true,
             showDirectoryPanel: false,
             watchFolderChanges: false,
             defaultViewerMode: ViewerMode.comic,
@@ -176,6 +181,8 @@ void main() {
       await _open(
         tester,
         settings: const ViewerSettings(
+          openRecentOnNewWindow: false,
+          showThumbnails: true,
           showDirectoryPanel: false,
           watchFolderChanges: false,
           defaultViewerMode: ViewerMode.longImage,
@@ -334,6 +341,8 @@ void main() {
       tester,
       chapters: true,
       settings: const ViewerSettings(
+        openRecentOnNewWindow: false,
+        showThumbnails: true,
         showDirectoryPanel: false,
         watchFolderChanges: false,
         browseMode: FolderBrowseMode.recursiveFolders,
@@ -557,6 +566,8 @@ Future<void> _open(
   double width = 1280,
   TargetPlatform platform = TargetPlatform.windows,
   ViewerSettings settings = const ViewerSettings(
+    openRecentOnNewWindow: false,
+    showThumbnails: true,
     showDirectoryPanel: false,
     watchFolderChanges: false,
   ),

@@ -23,6 +23,7 @@ class AnimatedImageView extends StatefulWidget {
     this.defaultSpeed = 1.0,
     this.targetSize,
     this.onFrameInfo,
+    this.onDisplayed,
     this.onController,
     this.initialPlayback,
     this.onError,
@@ -39,6 +40,7 @@ class AnimatedImageView extends StatefulWidget {
   final double defaultSpeed;
   final BoxFit fit;
   final void Function(int frame, int frameCount)? onFrameInfo;
+  final VoidCallback? onDisplayed;
   final ValueChanged<AnimationPlaybackController>? onController;
   final AnimationPlaybackSnapshot? initialPlayback;
   final ValueChanged<Object>? onError;
@@ -184,6 +186,7 @@ class _AnimatedImageViewState extends State<AnimatedImageView> {
       );
     }
     if (image == null) return const Center(child: CircularProgressIndicator());
+    widget.onDisplayed?.call();
     return RawImage(
       image: image,
       fit: widget.fit,

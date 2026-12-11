@@ -9,8 +9,12 @@ function ApplicationImage(ProcessHandle: NativeUInt; Flags: Cardinal; ImageName:
   external 'QueryFullProcessImageNameW@kernel32.dll stdcall';
 function CloseApplicationHandle(Handle: NativeUInt): Boolean;
   external 'CloseHandle@kernel32.dll stdcall';
-function RequestApplicationClose(Window: HWND; MessageID: Cardinal; W: WPARAM; L: LPARAM): Boolean;
+function PostApplicationMessage(Window: HWND; MessageID: Cardinal; W: WPARAM; L: LPARAM): Boolean;
   external 'PostMessageW@user32.dll stdcall';
+function ApplicationWindowProperty(Window: HWND; Name: String): NativeUInt;
+  external 'GetPropW@user32.dll stdcall';
+function RegisterApplicationMessage(Name: String): Cardinal;
+  external 'RegisterWindowMessageW@user32.dll stdcall';
 function WaitApplicationExit(ProcessHandle: NativeUInt; Milliseconds: Cardinal): Cardinal;
   external 'WaitForSingleObject@kernel32.dll stdcall';
 function ListApplicationProcesses(Buffer: String; Bytes: Cardinal; var Needed: Cardinal): Boolean;
@@ -76,4 +80,14 @@ begin
   SetArrayLength(ApplicationWindows,0);
   if ApplicationCallback = 0 then ApplicationCallback := CreateCallback(@CollectApplicationWindow);
   VisitWindows(ApplicationCallback,0);
+end;
+
+procedure RequestApplicationExit(Window: HWND);
+var MessageID: Cardinal;
+begin
+  MessageID := 0;
+  if ApplicationWindowProperty(Window,'ShenView.SupportsQuit') <> 0 then
+    MessageID := RegisterApplicationMessage('ShenView.Quit');
+  if MessageID = 0 then MessageID := $10;
+  PostApplicationMessage(Window,MessageID,0,0);
 end;

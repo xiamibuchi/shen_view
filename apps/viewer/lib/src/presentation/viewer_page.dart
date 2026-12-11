@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' show AppExitResponse, AppExitType;
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
-import 'package:flutter/foundation.dart' show setEquals;
+import 'package:flutter/foundation.dart' show setEquals, defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -20,6 +21,7 @@ import '../application/app_config_store.dart';
 import '../application/app_instance_coordinator.dart';
 import '../application/desktop_instance_platform.dart';
 import '../application/animation_playback_controller.dart';
+import '../application/startup_trace.dart';
 import '../application/auto_play_controller.dart';
 import '../application/color_picker_controller.dart';
 import '../domain/picked_color.dart';
@@ -32,7 +34,10 @@ import '../application/decode_scheduler.dart';
 import '../application/decoder_registry.dart';
 import '../application/file_operation_service.dart';
 import '../application/external_open_service.dart';
+import '../application/system_share_service.dart';
+import 'macos_viewer_menu.dart';
 import '../application/format_detector.dart';
+import '../application/folder_index_service.dart';
 import '../application/hdr_input_metadata.dart';
 import '../application/hdr_display_policy.dart';
 import '../application/image_resource_service.dart';
@@ -120,9 +125,12 @@ class ViewerPage extends StatefulWidget {
     this.pendingNativeRequests = const [],
     this.additionalPaths = const [],
     this.initialSettings,
+    this.onStartupReady,
+    this.keepProcessOnClose = false,
     this.localeController,
     this.onThemeModeChanged,
     this.archiveService,
+    this.indexService,
     this.configStore,
     this.shortcuts = ViewerShortcutBindings.defaults,
     super.key,
@@ -134,11 +142,14 @@ class ViewerPage extends StatefulWidget {
   final List<List<String>> pendingNativeRequests;
   final List<String> additionalPaths;
   final ArchiveService? archiveService;
+  final FolderIndexService? indexService;
   final AppConfigStore? configStore;
 
   /// Seeds the session without reading the persisted settings; used by tests
   /// and by callers that already resolved a startup configuration.
   final ViewerSettings? initialSettings;
+  final VoidCallback? onStartupReady;
+  final bool keepProcessOnClose;
   final AppLocaleController? localeController;
   final ValueChanged<ViewerThemeMode>? onThemeModeChanged;
   final ViewerShortcutBindings shortcuts;
@@ -159,9 +170,9 @@ enum _TopBarMenuKind { sortOrder, commandOverflow, viewMode }
 
 /// Ordinary panels and temporary borderless panels never overwrite each other.
 class _ViewerPanelLayout {
-  _ViewerPanelLayout({this.thumbnailsVisible = true, this.directoryPinned});
+  _ViewerPanelLayout({this.directoryPinned});
   bool infoVisible = false;
-  bool thumbnailsVisible;
+  bool thumbnailsVisible = false;
   bool directoryVisible = false;
   bool directoryDismissed = false;
   bool? directoryPinned;
@@ -372,7 +383,8 @@ class _ViewerPageState extends State<ViewerPage>
   // Text padding (8 + 8) plus the chevron and its gap (4 + 14) inside the
   // labelled sort button, plus the 2 px padding on both sides.
   static const _sortLabelChrome = 38.0;
-  static const _topBarLeadingInset = 10.0;
+  double get _topBarLeadingInset =>
+      Theme.of(context).platform == TargetPlatform.macOS ? 80.0 : 10.0;
   static const _sortMenuWidth = 252.0;
   static const _overflowMenuWidth = 224.0;
   static const _contextMenuWidth = 280.0;
@@ -390,6 +402,7 @@ class _ViewerPageState extends State<ViewerPage>
   late final _configStore = widget.configStore ?? AppConfigStore();
   late final _readingStates = ReadingStateStore(_configStore);
   late final _controller = ViewerController(
+    indexService: widget.indexService,
     configStore: _configStore,
     archiveService: widget.archiveService,
     readingStates: _readingStates,
@@ -447,6 +460,9 @@ class _ViewerPageState extends State<ViewerPage>
   Timer? _readingSaveTimer;
   bool _restoringReading = false;
   bool _closingWindow = false;
+  bool _windowHidden = false;
+  bool get _usesWindowsTray => widget.keepProcessOnClose && Platform.isWindows;
+  Future<void>? _windowCloseOperation;
   bool _showingRecentOpen = false;
   int _recentOpenGeneration = 0;
   List<RecentOpenEntry> _recentMenuEntries = const [];
@@ -475,6 +491,8 @@ class _ViewerPageState extends State<ViewerPage>
       !_showingRecentOpen && _controller.entries.isNotEmpty;
 
   void _toggleGrid() {
+    if (!_gridVisible) unawaited(_controller.loadFolderNavigation());
+    _resources.setForegroundPending(false);
     if (!_gridVisible && !_canEnterGrid) return;
     if (_colorPicker.active) _toggleColorPicker();
     _closeTopBarMenu();
@@ -666,20 +684,39 @@ class _ViewerPageState extends State<ViewerPage>
   final _registry = DecoderRegistry();
   final _fileOperations = FileOperationService();
   final _resources = ImageResourceService();
+  static const _macWindowControls = MethodChannel('shenview/window_controls');
+  static const _macTrackpad = MethodChannel('shenview/macos_trackpad');
+  final _canvasGestureKey = GlobalKey();
+  final _thumbnailGestureKey = GlobalKey();
+  bool _nativeTrackpadReady = false;
+  int? _macTrackpadIntervalMs;
+  bool? _macControlsVisible;
   bool _showToolbar = true;
   bool _toolbarPointerInside = false;
   bool _toolbarFocused = false;
   bool _toolbarKeyboardFocus = true;
-  final _ordinaryLayout = _ViewerPanelLayout();
+  late final _ordinaryLayout = _ViewerPanelLayout()
+    ..thumbnailsVisible =
+        widget.initialSettings?.showThumbnails == true &&
+        widget.initialSettings?.borderless != true;
   _ViewerPanelLayout? _borderlessLayout;
   bool get _isBorderless => _borderlessLayout != null;
   _ViewerPanelLayout get _panelLayout => _borderlessLayout ?? _ordinaryLayout;
   bool get _floatingToolbar =>
       _isBorderless || _session.settings.toolbarMode == ToolbarMode.floating;
   bool get _infoVisible => _panelLayout.infoVisible;
-  set _infoVisible(bool value) => _panelLayout.infoVisible = value;
+  set _infoVisible(bool value) {
+    _panelLayout.infoVisible = value;
+    final settings = _isBorderless
+        ? _session.settings.copyWith(showBorderlessInfoPanel: value)
+        : _session.settings.copyWith(showInfoPanel: value);
+    _session.applySettings(settings);
+    unawaited(_persistSettings(settings));
+  }
+
   bool get _thumbnailsVisible => _panelLayout.thumbnailsVisible;
   set _thumbnailsVisible(bool value) => _panelLayout.thumbnailsVisible = value;
+  bool _thumbnailsMounted = false;
   bool get _directoryVisible => _panelLayout.directoryVisible;
   set _directoryVisible(bool value) => _panelLayout.directoryVisible = value;
   bool get _directoryDismissed => _panelLayout.directoryDismissed;
@@ -763,7 +800,6 @@ class _ViewerPageState extends State<ViewerPage>
   int _viewResetRequest = 0;
   late final KeyboardScrollController _keyboardScroll;
 
-  String? get _initialPath => widget.initialPath;
   AppLocalizations get _l10n => AppLocalizations.of(context)!;
 
   @override
@@ -798,6 +834,24 @@ class _ViewerPageState extends State<ViewerPage>
   @override
   void initState() {
     super.initState();
+    if (defaultTargetPlatform == TargetPlatform.macOS) {
+      _macTrackpad.setMethodCallHandler(_handleMacTrackpad);
+      _updateMacTrackpadRepeatInterval();
+      unawaited(
+        _macTrackpad.invokeMethod<bool>('ready').then((ready) {
+          if (mounted && ready == true) {
+            setState(() => _nativeTrackpadReady = true);
+          }
+        }, onError: (Object _) {}),
+      );
+    }
+    if (_usesWindowsTray) {
+      DesktopInstancePlatform.listenForWindowsWindowActions(
+        onClose: onWindowClose,
+        onReopen: () => _receiveLaunch(const AppLaunchRequest()),
+        onQuit: _quitApplication,
+      );
+    }
     _autoPlayTicker = createTicker(_tickAutoPlay);
     _autoPlay.addListener(_onAutoPlayChanged);
     _keyboardScroll = KeyboardScrollController(
@@ -825,6 +879,9 @@ class _ViewerPageState extends State<ViewerPage>
 
   @override
   void dispose() {
+    if (_usesWindowsTray) {
+      DesktopInstancePlatform.stopListeningForWindowsWindowActions();
+    }
     widget.instanceCoordinator?.detach();
     widget.windowPlacement?.dispose();
     _configStore.cancelPendingReads();
@@ -879,11 +936,26 @@ class _ViewerPageState extends State<ViewerPage>
   }
 
   void _onSessionChanged() {
+    _updateMacTrackpadRepeatInterval();
     _autoPlay.configure(_session.settings.autoPlay, _session.mode);
     if (!_restoringReading) _saveReadingState();
     if (_contextMenuOpen) _scheduleContextMenuClose();
     _scheduleNeighborPrecache();
     if (mounted) setState(() {});
+  }
+
+  void _updateMacTrackpadRepeatInterval() {
+    if (defaultTargetPlatform != TargetPlatform.macOS) return;
+    final milliseconds = _session.settings.interaction.wheelIntervalMs;
+    if (_macTrackpadIntervalMs == milliseconds) return;
+    _macTrackpadIntervalMs = milliseconds;
+    unawaited(
+      _macTrackpad
+          .invokeMethod<void>('setRepeatInterval', {
+            'milliseconds': milliseconds,
+          })
+          .then<void>((_) {}, onError: (Object _) {}),
+    );
   }
 
   void _scheduleReadingSave() {
@@ -943,7 +1015,10 @@ class _ViewerPageState extends State<ViewerPage>
   }
 
   void _syncReadingContext() {
-    if (_controller.isIndexing || _controller.isOpeningArchive) return;
+    if ((_controller.isIndexing && !_controller.navigationPending) ||
+        _controller.isOpeningArchive) {
+      return;
+    }
     final scope = _controller.readingScopeKey;
     final token = scope ?? _controller.archiveContext?.extractionRoot;
     if (token != _readingContext) {
@@ -1003,11 +1078,7 @@ class _ViewerPageState extends State<ViewerPage>
     if (!_restoringReading) _scheduleReadingSave();
   }
 
-  @override
-  void onWindowClose() async {
-    if (_closingWindow) return;
-    _closingWindow = true;
-    await widget.instanceCoordinator?.close();
+  Future<void> _flushWindowSession() async {
     _readingSaveTimer?.cancel();
     _resourceTimer?.cancel();
     _navigationHold.stop();
@@ -1022,25 +1093,78 @@ class _ViewerPageState extends State<ViewerPage>
       ]).timeout(const Duration(seconds: 2));
     } catch (error) {
       debugPrint('Unable to finish saving before window close: $error');
-    } finally {
-      // Re-enter the native close path so the HWND is destroyed before the
-      // message loop quits. Never leave preventClose enabled after a save error.
-      try {
-        await windowManager.setPreventClose(false);
-        await windowManager.close();
-      } catch (error) {
-        _closingWindow = false;
-        if (mounted) {
-          _showErrorNotification(
-            recentCopy(
-              context,
-              '无法关闭窗口，请重试。',
-              'Unable to close the window. Try again.',
-            ),
+    }
+  }
+
+  @override
+  void onWindowClose() {
+    if (_closingWindow || _windowHidden) return;
+    _closingWindow = true;
+    _windowCloseOperation = _closeWindow();
+  }
+
+  Future<void> _closeWindow() async {
+    try {
+      if (!widget.keepProcessOnClose) await widget.instanceCoordinator?.close();
+      await _flushWindowSession();
+      if (!mounted) return;
+      if (widget.keepProcessOnClose) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        if (_usesWindowsTray) {
+          await DesktopInstancePlatform.setWindowsTrayVisible(
+            true,
+            chinese: _l10n.localeName.startsWith('zh'),
           );
         }
+        await windowManager.hide();
+        _windowHidden = true;
+        _animationPlayback.value?.setSuspended(true);
+        _setWindowFocused(false);
+        await _publishWindowsWindowHidden(true);
+        _closingWindow = false;
+      } else {
+        await windowManager.setPreventClose(false);
+        await windowManager.close();
       }
+    } catch (error) {
+      _closingWindow = false;
+      if (mounted) {
+        _showErrorNotification(
+          recentCopy(
+            context,
+            '无法关闭窗口，请重试。',
+            'Unable to close the window. Try again.',
+          ),
+        );
+      }
+    } finally {
+      _windowCloseOperation = null;
     }
+  }
+
+  Future<void> _publishWindowsWindowHidden(bool hidden) async {
+    if (!_usesWindowsTray) return;
+    try {
+      await widget.instanceCoordinator?.setWindowHidden(hidden);
+    } on FileSystemException catch (error) {
+      debugPrint('Unable to publish window visibility: $error');
+    }
+  }
+
+  void _quitApplication() {
+    _closeContextMenu();
+    unawaited(ServicesBinding.instance.exitApplication(AppExitType.cancelable));
+  }
+
+  @override
+  Future<AppExitResponse> didRequestAppExit() async {
+    if (widget.keepProcessOnClose) {
+      await _windowCloseOperation;
+      _closingWindow = true;
+      if (!_windowHidden) await _flushWindowSession();
+      await widget.instanceCoordinator?.close();
+    }
+    return AppExitResponse.exit;
   }
 
   void _toggleThumbnails() {
@@ -1048,6 +1172,13 @@ class _ViewerPageState extends State<ViewerPage>
     setState(() {
       _thumbnailsVisible = !_thumbnailsVisible;
     });
+    if (!_isBorderless) {
+      final settings = _session.settings.copyWith(
+        showThumbnails: _thumbnailsVisible,
+      );
+      _session.applySettings(settings);
+      unawaited(_persistSettings(settings));
+    }
   }
 
   void _toggleInfoPanel() {
@@ -1218,6 +1349,18 @@ class _ViewerPageState extends State<ViewerPage>
     }
   }
 
+  Future<void> _syncMacWindowControls({bool force = false}) async {
+    if (!Platform.isMacOS) return;
+    final visible = _settingsOpening || !_floatingToolbar || _showToolbar;
+    if (!force && _macControlsVisible == visible) return;
+    _macControlsVisible = visible;
+    try {
+      await _macWindowControls.invokeMethod<void>('setVisible', visible);
+    } on MissingPluginException {
+      // Widget tests do not run the macOS window host.
+    }
+  }
+
   Future<void> _syncWindowFrame() async {
     if (_isFullscreen) return;
     if (_isBorderless) {
@@ -1225,6 +1368,7 @@ class _ViewerPageState extends State<ViewerPage>
     } else {
       await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
     }
+    await _syncMacWindowControls(force: true);
   }
 
   Future<void> _toggleBorderless() async {
@@ -1237,14 +1381,17 @@ class _ViewerPageState extends State<ViewerPage>
       _ordinaryInfoOffset = _infoScrollController.offset;
     }
     setState(() {
-      _borderlessLayout = _isBorderless
-          ? null
-          : _ViewerPanelLayout(
-              thumbnailsVisible: false,
-              directoryPinned: false,
-            );
+      if (_isBorderless) {
+        _borderlessLayout = null;
+      } else {
+        _borderlessLayout = _ViewerPanelLayout(directoryPinned: false)
+          ..infoVisible = _session.settings.showBorderlessInfoPanel;
+      }
       _showToolbar = !_floatingToolbar;
     });
+    final settings = _session.settings.copyWith(borderless: _isBorderless);
+    _session.applySettings(settings);
+    unawaited(_persistSettings(settings));
     _focusNode.requestFocus();
     if (restoreInfoOffset != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1419,10 +1566,25 @@ class _ViewerPageState extends State<ViewerPage>
   void _receiveLaunch(AppLaunchRequest request) {
     _externalOpenQueue = _externalOpenQueue
         .then((_) async {
+          if (widget.onStartupReady != null) {
+            await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
+          }
+          await _windowCloseOperation;
           if (!mounted || _closingWindow) return;
           Navigator.of(context).popUntil((route) => route.isFirst);
+          if (_windowHidden) await _publishWindowsWindowHidden(false);
           if (await windowManager.isMinimized()) await windowManager.restore();
           await windowManager.show();
+          if (_windowHidden) {
+            _windowHidden = false;
+            if (_usesWindowsTray) {
+              await DesktopInstancePlatform.setWindowsTrayVisible(false);
+            }
+            _animationPlayback.value?.setSuspended(
+              _gridVisible || _animationSuspended,
+            );
+            _startResourceMonitor();
+          }
           await windowManager.focus();
           _focusNode.requestFocus();
           for (final path in request.paths) {
@@ -1463,15 +1625,61 @@ class _ViewerPageState extends State<ViewerPage>
   }
 
   Future<void> _initialize() async {
+    try {
+      await _initializeViewer();
+    } catch (error, stack) {
+      debugPrint('Unable to initialize viewer: $error\n$stack');
+      if (mounted) {
+        _showErrorNotification(localizedErrorMessage(_l10n, error));
+        _finishInitialContent();
+        _releaseStartupFrame();
+      }
+    }
+  }
+
+  bool _openingInitialContent = false;
+  bool _startupFrameReleased = false;
+
+  void _releaseStartupFrame() {
+    if (_startupFrameReleased) return;
+    _startupFrameReleased = true;
+    widget.onStartupReady?.call();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _closingWindow || _windowHidden) return;
+      unawaited(_controller.sweepStaleArchives());
+      _startResourceMonitor();
+    });
+  }
+
+  void _startResourceMonitor() {
+    _resourceTimer?.cancel();
+    unawaited(_readSystemResources());
+    _resourceTimer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => unawaited(_readSystemResources()),
+    );
+  }
+
+  void _finishInitialContent() {
+    if (_openingInitialContent) {
+      setState(() => _openingInitialContent = false);
+    }
+  }
+
+  Future<void> _initializeViewer() async {
+    StartupTrace.mark('viewer.initialize.begin');
     final settings =
-        widget.initialSettings ??
-        await ViewerSettings.load(store: _configStore);
+        (widget.initialSettings ??
+                await ViewerSettings.load(store: _configStore))
+            .forPlatform(defaultTargetPlatform);
     if (!mounted) return;
     _persistedSettings = settings;
-    await windowManager.setPreventClose(true);
-    unawaited(_controller.sweepStaleArchives());
-    _isFullscreen = await windowManager.isFullScreen();
-    _isMaximized = await windowManager.isMaximized();
+    final windowState = Future.wait([
+      windowManager.isFullScreen(),
+      windowManager.isMaximized(),
+    ]);
+    final preventClose = windowManager.setPreventClose(true);
+    final alwaysOnTop = windowManager.setAlwaysOnTop(settings.alwaysOnTop);
     _controller.configureOptions(
       sortOrder: settings.sortOrder,
       fileNameSortMode: settings.fileNameSortMode,
@@ -1482,34 +1690,69 @@ class _ViewerPageState extends State<ViewerPage>
       recentOpenLimit: settings.recentOpenLimit,
     );
     _configureArchive(settings);
-    unawaited(_readSystemResources());
-    _resourceTimer = Timer.periodic(
-      const Duration(seconds: 5),
-      (_) => unawaited(_readSystemResources()),
-    );
-    await windowManager.setAlwaysOnTop(settings.alwaysOnTop);
-    final actualAlwaysOnTop = await windowManager.isAlwaysOnTop();
-    final appliedSettings = actualAlwaysOnTop == settings.alwaysOnTop
-        ? settings
-        : settings.copyWith(alwaysOnTop: actualAlwaysOnTop);
-    widget.localeController?.setPreference(appliedSettings.localeCode);
-    widget.onThemeModeChanged?.call(appliedSettings.themeMode);
-    _ordinaryLayout.directoryVisible = appliedSettings.showDirectoryPanel;
-    _ordinaryLayout.directoryDismissed = !appliedSettings.showDirectoryPanel;
-    _session.applySettings(appliedSettings);
-    setState(() {
-      _showToolbar = !_floatingToolbar;
-    });
-    await _readingStates.load();
-    if (!mounted) return;
-    if (_initialPath != null) {
-      await _openPath(_initialPath!);
-    } else if (settings.openRecentOnNewWindow || !settings.recentOpenEnabled) {
-      _showRecentOpen();
-    } else {
-      final restored = await _controller.restoreRecentFolder();
-      if (!restored && mounted) _showRecentOpen();
+    widget.localeController?.setPreference(settings.localeCode);
+    widget.onThemeModeChanged?.call(settings.themeMode);
+    _ordinaryLayout.thumbnailsVisible = settings.showThumbnails;
+    _ordinaryLayout.infoVisible = settings.showInfoPanel;
+    if (settings.borderless) {
+      _borderlessLayout = _ViewerPanelLayout(directoryPinned: false)
+        ..infoVisible = settings.showBorderlessInfoPanel;
     }
+    _ordinaryLayout.directoryVisible = settings.showDirectoryPanel;
+    _ordinaryLayout.directoryDismissed = !settings.showDirectoryPanel;
+    _session.applySettings(settings);
+    _showingRecentOpen =
+        widget.initialPath == null &&
+        (settings.openRecentOnNewWindow || !settings.recentOpenEnabled);
+    _openingInitialContent =
+        widget.onStartupReady != null && !_showingRecentOpen;
+    setState(() => _showToolbar = !_floatingToolbar);
+
+    Future<void> finishWindowLayout() async {
+      final states = await windowState;
+      if (!mounted) return;
+      _isFullscreen = states[0];
+      _isMaximized = states[1];
+      await preventClose;
+      await alwaysOnTop;
+      final actualAlwaysOnTop = await windowManager.isAlwaysOnTop();
+      if (!mounted) return;
+      if (actualAlwaysOnTop != settings.alwaysOnTop) {
+        _session.applySettings(
+          _session.settings.copyWith(alwaysOnTop: actualAlwaysOnTop),
+        );
+      }
+      if (settings.borderless) await _syncWindowFrame();
+      if (_usesWindowsTray) {
+        await DesktopInstancePlatform.enableWindowsWindowRetention();
+      }
+      if (!mounted) return;
+      setState(() {});
+      StartupTrace.mark('viewer.window_state_ready');
+      _releaseStartupFrame();
+    }
+
+    Future<void> openInitialContent() async {
+      await _readingStates.load();
+      StartupTrace.mark('viewer.reading_state_ready');
+      if (!mounted || _closingWindow || _pathOpenGeneration != 0) return;
+      final initialPath = widget.initialPath;
+      if (initialPath != null) {
+        await _openPath(initialPath);
+      } else if (!_showingRecentOpen) {
+        final restored = await _controller.restoreRecentFolder();
+        if (!restored && mounted) _showRecentOpen();
+      }
+      if (!mounted) return;
+      final entry = _controller.currentEntry;
+      if (_showingRecentOpen ||
+          entry == null ||
+          entry.format == ImageFormat.archive) {
+        _finishInitialContent();
+      }
+    }
+
+    await Future.wait([finishWindowLayout(), openInitialContent()]);
     if (!mounted) return;
     widget.instanceCoordinator?.attach(_receiveLaunch);
     DesktopInstancePlatform.listen(
@@ -1533,8 +1776,10 @@ class _ViewerPageState extends State<ViewerPage>
       // whose settings predate a mode change made in another window.
       final config = await _configStore.readOrEmpty();
       final settings = config['settings'];
+      await _windowCloseOperation;
       if (!mounted || _closingWindow) return;
       if (files.isNotEmpty &&
+          !_windowHidden &&
           settings is Map &&
           settings['instanceMode'] == 'multiProcess') {
         for (final path in files) {
@@ -1556,15 +1801,62 @@ class _ViewerPageState extends State<ViewerPage>
     }
   }
 
+  Future<void> _settingsApplyQueue = Future<void>.value();
+
   Future<void> _applySettings(
     ViewerSettings settings, {
-    bool preserveRecentOpen = false,
+    bool resetAll = false,
+  }) {
+    // Native window queries and folder rescans can finish out of order. Apply
+    // settings in edit order so an older snapshot cannot overwrite newer edits.
+    _settingsApplyQueue = _settingsApplyQueue
+        .then((_) async {
+          if (!mounted || _closingWindow) return;
+          await _applySettingsNow(settings, resetAll: resetAll);
+        })
+        .catchError((Object error, StackTrace stack) {
+          debugPrint('Unable to apply settings: $error\n$stack');
+          if (mounted) {
+            _showErrorNotification(
+              recentCopy(
+                context,
+                '设置未能完整应用或保存，请重试。',
+                'Unable to fully apply or save settings. Please retry.',
+              ),
+            );
+          }
+        });
+    return _settingsApplyQueue;
+  }
+
+  Future<void> _applySettingsNow(
+    ViewerSettings settings, {
+    required bool resetAll,
   }) async {
-    if (settings.showDirectoryPanel != _session.settings.showDirectoryPanel) {
+    settings = settings.forPlatform(defaultTargetPlatform);
+    final previous = _session.settings;
+    if (settings.showDirectoryPanel != previous.showDirectoryPanel ||
+        resetAll) {
       _ordinaryLayout.directoryVisible = settings.showDirectoryPanel;
       _ordinaryLayout.directoryDismissed = !settings.showDirectoryPanel;
     }
-    if (settings == _session.settings) return;
+    if (settings.showThumbnails != previous.showThumbnails || resetAll) {
+      _ordinaryLayout.thumbnailsVisible = settings.showThumbnails;
+    }
+    if (settings.showInfoPanel != previous.showInfoPanel || resetAll) {
+      _ordinaryLayout.infoVisible = settings.showInfoPanel;
+    }
+    final borderlessChanged = settings.borderless != _isBorderless;
+    if (borderlessChanged) {
+      _borderlessLayout = settings.borderless
+          ? (_ViewerPanelLayout(directoryPinned: false)
+              ..infoVisible = settings.showBorderlessInfoPanel)
+          : null;
+    } else if (_borderlessLayout != null &&
+        settings.showBorderlessInfoPanel != previous.showBorderlessInfoPanel) {
+      _borderlessLayout!.infoVisible = settings.showBorderlessInfoPanel;
+    }
+    if (settings == previous && !resetAll) return;
     final recentLimitChanged =
         settings.recentOpenLimit != _session.settings.recentOpenLimit;
     _controller.recentOpenEnabled = settings.recentOpenEnabled;
@@ -1588,15 +1880,21 @@ class _ViewerPageState extends State<ViewerPage>
     if (currentAlwaysOnTop != settings.alwaysOnTop) {
       await windowManager.setAlwaysOnTop(settings.alwaysOnTop);
     }
+    if (!mounted || _closingWindow) return;
     widget.localeController?.setPreference(settings.localeCode);
     widget.onThemeModeChanged?.call(settings.themeMode);
     _session.applySettings(settings);
+    if (_colorPicker.format != settings.colorPickerFormat) {
+      _colorPicker.setFormat(settings.colorPickerFormat);
+    }
     _autoPlay.configure(settings.autoPlay, _session.mode);
     setState(() {
       _showToolbar = !_floatingToolbar;
     });
+    if (borderlessChanged) await _syncWindowFrame();
     await _persistSettings(settings);
-    if (recentLimitChanged && !preserveRecentOpen) {
+    if (!mounted || _closingWindow) return;
+    if (recentLimitChanged && !resetAll) {
       await _controller.recentOpen.trim(settings.recentOpenLimit);
     }
     await _controller.setOptions(
@@ -1606,6 +1904,7 @@ class _ViewerPageState extends State<ViewerPage>
       scanUnknownExtensions: settings.scanUnknownExtensions,
       watchFolderChanges: settings.watchFolderChanges,
     );
+    if (!mounted || _closingWindow) return;
     _configureArchive(settings);
   }
 
@@ -1613,8 +1912,9 @@ class _ViewerPageState extends State<ViewerPage>
 
   Future<void> _showSettings() async {
     if (_settingsOpening) return;
-    _settingsOpening = true;
+    setState(() => _settingsOpening = true);
     try {
+      await _syncMacWindowControls();
       _navigationHold.stop();
       final cache = await _controller.archiveCacheStats();
       if (!mounted) return;
@@ -1624,8 +1924,7 @@ class _ViewerPageState extends State<ViewerPage>
             shortcuts: _shortcuts,
             settings: _session.settings,
             onChanged: _applySettings,
-            onResetAll: (settings) =>
-                _applySettings(settings, preserveRecentOpen: true),
+            onResetAll: (settings) => _applySettings(settings, resetAll: true),
             decoderRegistry: _registry,
             archiveCacheUsageBytes: cache.bytes,
             onClearArchiveCache: _controller.clearArchiveCache,
@@ -1644,7 +1943,12 @@ class _ViewerPageState extends State<ViewerPage>
         setState(() => _recentOpenGeneration++);
       }
     } finally {
-      _settingsOpening = false;
+      if (mounted) {
+        setState(() => _settingsOpening = false);
+      } else {
+        _settingsOpening = false;
+      }
+      await _syncMacWindowControls();
     }
   }
 
@@ -1761,9 +2065,14 @@ class _ViewerPageState extends State<ViewerPage>
     }
   }
 
+  int _pathOpenGeneration = 0;
+
   Future<void> _openPath(String path) async {
+    final generation = ++_pathOpenGeneration;
+    StartupTrace.mark('viewer.open_path.begin');
     path = paths.normalize(paths.absolute(path));
     final type = await FileSystemEntity.type(path, followLinks: false);
+    if (!mounted || generation != _pathOpenGeneration) return;
     if (type == FileSystemEntityType.directory) {
       await _openFolderPath(path, establishRoot: true);
       return;
@@ -1771,29 +2080,54 @@ class _ViewerPageState extends State<ViewerPage>
     if (type != FileSystemEntityType.file) return;
     final file = File(path);
     final format = await _formatDetector.detect(file);
+    if (!mounted || generation != _pathOpenGeneration) return;
+    StartupTrace.mark('viewer.target_file_ready');
     if (format == ImageFormat.archive) {
       await _openArchive(file);
       return;
     }
     final insideArchive =
         _controller.archiveContext?.contains(file.path) == true;
+    final stat = await file.stat();
+    if (!mounted || generation != _pathOpenGeneration) return;
+    _cancelSelection();
+    setState(() => _showingRecentOpen = false);
+    _resetView();
     await _controller.openFolder(
       file.parent.path,
       preferredFilePath: file.path,
+      initialEntry:
+          _controller.archiveContext == null &&
+              !_controller.browseMode.isRecursive
+          ? ImageEntry(
+              file: file,
+              format: format,
+              width: null,
+              height: null,
+              byteLength: stat.size,
+              // Folder scan records use millisecond timestamps; identical versions
+              // must share the provisional image's cache key.
+              modifiedAt: DateTime.fromMillisecondsSinceEpoch(
+                stat.modified.millisecondsSinceEpoch,
+              ),
+            )
+          : null,
+      deferScan: widget.onStartupReady != null,
       keepArchiveContext: insideArchive,
       persistRecent: !insideArchive,
       recordRecentOpen: false,
     );
-    if (!mounted) return;
+    if (!mounted || generation != _pathOpenGeneration) return;
     final index = _controller.entries.indexWhere(
-      (entry) => entry.id == file.path,
+      (entry) => paths.equals(entry.id, file.path),
     );
     if (index >= 0) {
       setState(() => _showingRecentOpen = false);
       _controller.select(index);
       if (!insideArchive) unawaited(_controller.recordRecentImage(file.path));
+    } else if (!paths.equals(_controller.currentEntry?.id ?? '', file.path)) {
+      _resetView();
     }
-    _resetView();
   }
 
   void _showRecentOpen() {
@@ -1810,12 +2144,18 @@ class _ViewerPageState extends State<ViewerPage>
   }
 
   Future<void> _openFile() async {
-    final selection = await FilePicker.pickFile(
-      dialogTitle: _l10n.selectImageOrComic,
-      windowsOptions: await _windowsPickerOptions(),
-    );
-    final path = selection?.path;
-    if (path != null) await _openPath(path);
+    _closeContextMenu();
+    _closeTopBarMenu();
+    try {
+      final selection = await FilePicker.pickFile(
+        dialogTitle: _l10n.selectImageOrComic,
+        windowsOptions: await _windowsPickerOptions(),
+      );
+      final path = selection?.path;
+      if (path != null && mounted) await _openPath(path);
+    } catch (error) {
+      if (mounted) _showErrorNotification(localizedErrorMessage(_l10n, error));
+    }
   }
 
   Future<void> _handleDrop(DropDoneDetails details) async {
@@ -1825,6 +2165,10 @@ class _ViewerPageState extends State<ViewerPage>
   }
 
   void _onControllerChanged() {
+    final traceEntry = _controller.currentEntry;
+    if (traceEntry != null && traceEntry.format != ImageFormat.archive) {
+      StartupTrace.selectTarget(traceEntry.id);
+    }
     if (_gridVisible) {
       final reading = _controller.currentEntry;
       final selected = _controller.entries
@@ -1883,6 +2227,8 @@ class _ViewerPageState extends State<ViewerPage>
     final entry = _controller.currentEntry;
     final version = entry == null ? null : _resources.version(entry);
     if (version != _metadataVersion) {
+      _folderScanReady = false;
+      _resources.setForegroundPending(entry != null);
       if (_colorPicker.active) _colorPicker.resetImage();
       _metadataVersion = version;
       _displayedEntries.remove(entry?.id);
@@ -1932,6 +2278,7 @@ class _ViewerPageState extends State<ViewerPage>
     if (!mounted ||
         _gridVisible ||
         !_pageActive ||
+        _windowHidden ||
         _disposing ||
         _controller.isOpeningArchive ||
         _selectionRequest != null ||
@@ -1951,6 +2298,7 @@ class _ViewerPageState extends State<ViewerPage>
     if (!mounted ||
         _gridVisible ||
         !_pageActive ||
+        _windowHidden ||
         _disposing ||
         _controller.isOpeningArchive ||
         _selectionRequest != null) {
@@ -2052,12 +2400,18 @@ class _ViewerPageState extends State<ViewerPage>
   }
 
   Future<void> _openFolder() async {
-    final path = await FilePicker.getDirectoryPath(
-      dialogTitle: _l10n.selectImageFolder,
-      windowsOptions: await _windowsPickerOptions(),
-    );
-    if (path == null) return;
-    await _openFolderPath(path, establishRoot: true);
+    _closeContextMenu();
+    _closeTopBarMenu();
+    try {
+      final path = await FilePicker.getDirectoryPath(
+        dialogTitle: _l10n.selectImageFolder,
+        windowsOptions: await _windowsPickerOptions(),
+      );
+      if (path == null || !mounted) return;
+      await _openFolderPath(path, establishRoot: true);
+    } catch (error) {
+      if (mounted) _showErrorNotification(localizedErrorMessage(_l10n, error));
+    }
   }
 
   Future<WindowsOptions> _windowsPickerOptions() async {
@@ -2079,6 +2433,7 @@ class _ViewerPageState extends State<ViewerPage>
     String path, {
     bool establishRoot = false,
   }) async {
+    ++_pathOpenGeneration;
     _cancelSelection();
     if (establishRoot) {
       await _controller.openFolder(path);
@@ -2091,6 +2446,7 @@ class _ViewerPageState extends State<ViewerPage>
   }
 
   Future<void> _openChapterPath(String path) async {
+    ++_pathOpenGeneration;
     _cancelSelection();
     try {
       final archive = _controller.navigationContainers
@@ -2176,38 +2532,42 @@ class _ViewerPageState extends State<ViewerPage>
     builder: (context, constraints) {
       final docked = _directoryIsDocked;
       final visible = _directoryIsShown;
-      Widget treeForLayout(_ViewerPanelLayout layout) => ChapterDirectoryTree(
-        key: ValueKey((
-          _controller.directoryRoot?.path,
-          identical(layout, _ordinaryLayout),
-        )),
-        controller: _controller,
-        searchFocusNode: identical(layout, _ordinaryLayout)
-            ? _directorySearchFocus
-            : _borderlessDirectorySearchFocus,
-        expandedPaths: layout.expandedPaths,
-        pinned: layout.directoryPinned ?? _session.settings.pinDirectoryPanel,
-        onTogglePinned: () => unawaited(_toggleDirectoryPinned()),
-        onClose: _closeDirectory,
-        onChooseFolder: () => unawaited(_openFolder()),
-        onOpenFolder: (path) async {
-          await _openChapterPath(path);
-          if (mounted && !docked) _closeDirectory();
-        },
-        onOpenParent: (path) async {
-          await _openFolderPath(path);
-          if (mounted && !docked) _closeDirectory();
-        },
-        onOpenArchive: (entry) async {
-          final previous = _controller.archiveContext;
-          await _openArchiveEntry(entry);
-          if (mounted &&
-              !docked &&
-              !identical(previous, _controller.archiveContext)) {
-            _closeDirectory();
-          }
-        },
-      );
+      Widget treeForLayout(_ViewerPanelLayout layout) =>
+          _controller.canLoadFolderNavigation && (!visible || !_folderScanReady)
+          ? const SizedBox.expand()
+          : ChapterDirectoryTree(
+              key: ValueKey((
+                _controller.directoryRoot?.path,
+                identical(layout, _ordinaryLayout),
+              )),
+              controller: _controller,
+              searchFocusNode: identical(layout, _ordinaryLayout)
+                  ? _directorySearchFocus
+                  : _borderlessDirectorySearchFocus,
+              expandedPaths: layout.expandedPaths,
+              pinned:
+                  layout.directoryPinned ?? _session.settings.pinDirectoryPanel,
+              onTogglePinned: () => unawaited(_toggleDirectoryPinned()),
+              onClose: _closeDirectory,
+              onChooseFolder: () => unawaited(_openFolder()),
+              onOpenFolder: (path) async {
+                await _openChapterPath(path);
+                if (mounted && !docked) _closeDirectory();
+              },
+              onOpenParent: (path) async {
+                await _openFolderPath(path);
+                if (mounted && !docked) _closeDirectory();
+              },
+              onOpenArchive: (entry) async {
+                final previous = _controller.archiveContext;
+                await _openArchiveEntry(entry);
+                if (mounted &&
+                    !docked &&
+                    !identical(previous, _controller.archiveContext)) {
+                  _closeDirectory();
+                }
+              },
+            );
       return DirectoryPanelRegion(
         availableWidth: constraints.maxWidth,
         minimumContentWidth: 200,
@@ -2242,6 +2602,7 @@ class _ViewerPageState extends State<ViewerPage>
   );
 
   Future<void> _select(int index) async {
+    if (_controller.navigationPending) return;
     if (!_autoPlayAdvancing && _autoPlay.scrolling) {
       _autoPlay.pause();
     }
@@ -2335,6 +2696,7 @@ class _ViewerPageState extends State<ViewerPage>
       _openArchiveWithPassword(null, entry: entry);
 
   Future<void> _openArchiveWithPassword(File? file, {ImageEntry? entry}) async {
+    ++_pathOpenGeneration;
     _cancelSelection();
     String? password;
     ArchiveOpenOutcome outcome;
@@ -2350,7 +2712,7 @@ class _ViewerPageState extends State<ViewerPage>
               kind != ArchiveFailureKind.passwordUnverifiable)) {
         break;
       }
-      password = await showArchivePasswordDialog(
+      final prompt = showArchivePasswordDialog(
         context,
         archiveName: entry?.name ?? file!.uri.pathSegments.last,
         error: kind == ArchiveFailureKind.wrongPassword
@@ -2359,6 +2721,7 @@ class _ViewerPageState extends State<ViewerPage>
             ? ArchivePasswordError.cannotVerify
             : null,
       );
+      password = await prompt;
       if (password == null || !mounted) return;
     }
     password = null;
@@ -2443,6 +2806,10 @@ class _ViewerPageState extends State<ViewerPage>
   }
 
   void _move(int offset, {bool singleImage = false}) {
+    if (_controller.navigationPending) {
+      _afterFolderScan(() => _move(offset, singleImage: singleImage));
+      return;
+    }
     if (_autoPlay.scrolling) _autoPlay.pause();
     _autoPlay.resetInterval();
     if (_controller.entries.isEmpty) return;
@@ -2545,13 +2912,13 @@ class _ViewerPageState extends State<ViewerPage>
     _session.resetForEntry();
   }
 
-  void _rotateDisplay() {
+  void _rotateDisplay([int quarterTurns = 1]) {
     _pendingEntryView = null;
     _resettingScale = true;
     _pendingZoomReferenceActualScale = null;
     _transformController.value = Matrix4.identity();
     _viewResetRequest++;
-    _session.rotateDisplay();
+    _session.rotateDisplay(quarterTurns);
   }
 
   void _toggleHorizontalFlip() {
@@ -2842,6 +3209,7 @@ class _ViewerPageState extends State<ViewerPage>
                               shortcut,
                               AppTextStyles.label,
                             ) +
+                            AppTokens.space2 +
                             (showSelectionIndicator
                                 ? AppTokens.menuIconSize + AppTokens.space2
                                 : 0),
@@ -3142,8 +3510,9 @@ class _ViewerPageState extends State<ViewerPage>
     SortOrder.modifiedOldest => FluentIcons.arrow_sort_up_20_regular,
   };
 
-  List<SortOrder> get _availableSortOrders =>
-      _controller.isArchiveView ? archiveSortOrderOptions : sortOrderOptions;
+  List<SortOrder> get _availableSortOrders => _controller.isArchiveView
+      ? archiveSortOrderOptions
+      : folderSortOrderOptions(Theme.of(context).platform);
 
   List<Widget> _sortMenuChildren() => [
     for (final order in _availableSortOrders)
@@ -3385,6 +3754,13 @@ class _ViewerPageState extends State<ViewerPage>
         ),
       ],
       _externalOpenMenu(),
+      if (Platform.isMacOS)
+        _menuItem(
+          recentCopy(context, '分享…', 'Share…'),
+          () => unawaited(_shareCurrent()),
+          leading: const Icon(FluentIcons.share_20_regular),
+          enabled: entry != null,
+        ),
       _menuDivider(),
       _SafeSubmenuButton(
         hoverOpenDelay: const Duration(milliseconds: 180),
@@ -3464,6 +3840,12 @@ class _ViewerPageState extends State<ViewerPage>
         shortcut: _keyLabel(ViewerCommand.settings),
         leading: const Icon(FluentIcons.settings_20_regular),
       ),
+      if (_usesWindowsTray)
+        _menuItem(
+          recentCopy(context, '退出 ShenView', 'Quit ShenView'),
+          _quitApplication,
+          leading: const Icon(FluentIcons.sign_out_20_regular),
+        ),
     ];
   }
 
@@ -3484,6 +3866,19 @@ class _ViewerPageState extends State<ViewerPage>
       _showErrorNotification(
         _l10n.printPreviewFailed(localizedErrorMessage(_l10n, error)),
       );
+    }
+  }
+
+  Future<void> _shareCurrent() async {
+    final entry = _actionEntry;
+    if (entry == null) return;
+    final anchor = _contextMenuPosition ?? const Offset(160, 44);
+    _closeContextMenu();
+    _closeTopBarMenu();
+    try {
+      await const SystemShareService().share(entry, anchor: anchor);
+    } catch (error) {
+      if (mounted) _showErrorNotification(localizedErrorMessage(_l10n, error));
     }
   }
 
@@ -3784,6 +4179,10 @@ class _ViewerPageState extends State<ViewerPage>
   }
 
   void _jumpToImage(bool last) {
+    if (_controller.navigationPending) {
+      _afterFolderScan(() => _jumpToImage(last));
+      return;
+    }
     if (_controller.entries.isEmpty) return;
     _autoPlay.pause();
     _navigationHold.stop();
@@ -3843,7 +4242,7 @@ class _ViewerPageState extends State<ViewerPage>
 
   void _focusSearch() {
     final inDirectory =
-        FocusManager.instance.primaryFocus?.context
+        activeFocusContext
             ?.findAncestorWidgetOfExactType<ChapterDirectoryTree>() !=
         null;
     if (_directoryIsShown &&
@@ -4049,6 +4448,10 @@ class _ViewerPageState extends State<ViewerPage>
       return KeyEventResult.handled;
     }
     final command = _shortcuts.commandFor(event, platform: _shortcutPlatform);
+    if (command == ViewerCommand.newWindow &&
+        _session.settings.instanceMode != InstanceMode.multiProcess) {
+      return KeyEventResult.ignored;
+    }
     const applicationCommands = {
       ViewerCommand.openFile,
       ViewerCommand.openFolder,
@@ -4097,7 +4500,7 @@ class _ViewerPageState extends State<ViewerPage>
       if (event is KeyDownEvent) _executeCommand(command!);
       return KeyEventResult.handled;
     }
-    final focusContext = FocusManager.instance.primaryFocus?.context;
+    final focusContext = activeFocusContext;
     final gridHasFocus =
         _gridVisible &&
         focusContext?.findAncestorStateOfType<GridOverviewState>() != null;
@@ -4212,6 +4615,81 @@ class _ViewerPageState extends State<ViewerPage>
 
   @override
   Widget build(BuildContext context) {
+    return MacViewerMenu(
+      execute: (command) {
+        if (command == ViewerCommand.previousImage) {
+          _move(-1);
+        } else if (command == ViewerCommand.nextImage) {
+          _move(1);
+        } else {
+          _executeCommand(command);
+        }
+      },
+      binding: _binding,
+      hasImage: _actionEntry != null,
+      hasNavigation:
+          _controller.canLoadFolderNavigation || _controller.entries.length > 1,
+      settingsOpen: _settingsOpening,
+      allowNewWindow:
+          _session.settings.instanceMode == InstanceMode.multiProcess,
+      share: () => unawaited(_shareCurrent()),
+      child: _buildViewerContents(context),
+    );
+  }
+
+  bool _folderScanReady = false;
+  bool _navigationWaitingForScan = false;
+
+  void _afterFolderScan(VoidCallback action) {
+    if (_navigationWaitingForScan || !_controller.canLoadFolderNavigation) {
+      return;
+    }
+    final generation = _pathOpenGeneration;
+    _navigationWaitingForScan = true;
+    unawaited(
+      _controller.loadFolderNavigation().then((_) {
+        _navigationWaitingForScan = false;
+        if (mounted &&
+            !_closingWindow &&
+            generation == _pathOpenGeneration &&
+            !_controller.navigationPending) {
+          action();
+        }
+      }),
+    );
+  }
+
+  void _allowFolderScan() {
+    if (_folderScanReady || !_controller.canLoadFolderNavigation) return;
+    setState(() => _folderScanReady = true);
+    _scanFolderIfVisible();
+  }
+
+  void _scanFolderIfVisible() {
+    if (!_folderScanReady ||
+        !_controller.canLoadFolderNavigation ||
+        _controller.isIndexing ||
+        _controller.errorMessage != null ||
+        _showingRecentOpen ||
+        _closingWindow ||
+        _windowHidden ||
+        !(_thumbnailsVisible ||
+            _directoryIsShown ||
+            _gridVisible ||
+            _session.mode == ViewerMode.doublePage ||
+            _session.mode == ViewerMode.comic)) {
+      return;
+    }
+    unawaited(_controller.loadFolderNavigation());
+  }
+
+  Widget _buildViewerContents(BuildContext context) {
+    if (_folderScanReady && _controller.canLoadFolderNavigation) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scanFolderIfVisible();
+      });
+    }
+    unawaited(_syncMacWindowControls());
     final tokens = ViewerThemeTokens.of(context);
     final entry = _controller.currentEntry;
     final hasBottomNavigation = _controller.hasFolderNavigation;
@@ -4334,7 +4812,7 @@ class _ViewerPageState extends State<ViewerPage>
                           height: _bottomStatusBarHeight,
                           child: _buildBottomStatusBar(),
                         ),
-                      if (_controller.isIndexing)
+                      if (_controller.isIndexing || _openingInitialContent)
                         const Positioned(
                           top: 0,
                           left: 0,
@@ -4437,12 +4915,26 @@ class _ViewerPageState extends State<ViewerPage>
   }
 
   void _markAutoPlayDisplayed(String id) {
+    StartupTrace.imageBuilt(id);
+    final version = _metadataVersion;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !_disposing) _displayedEntries.add(id);
+      if (mounted && !_disposing) {
+        _displayedEntries.add(id);
+        if (_controller.currentEntry?.id == id && _metadataVersion == version) {
+          if (_openingInitialContent) _finishInitialContent();
+          _allowFolderScan();
+          _resources.setForegroundPending(false);
+          _scheduleNeighborPrecache();
+        }
+      }
     });
   }
 
   void _toggleAutoPlay() {
+    if (_controller.canLoadFolderNavigation) {
+      _afterFolderScan(_toggleAutoPlay);
+      return;
+    }
     if (_colorPicker.active) _toggleColorPicker();
     if (_gridVisible) _toggleGrid();
     _autoPlay.configure(_session.settings.autoPlay, _session.mode);
@@ -4638,6 +5130,138 @@ class _ViewerPageState extends State<ViewerPage>
     }
   }
 
+  Future<void> _handleMacTrackpad(MethodCall call) async {
+    if (!mounted ||
+        !_windowFocused ||
+        _gridVisible ||
+        _contextMenuOpen ||
+        _colorPicker.active) {
+      return;
+    }
+    final arguments = call.arguments;
+    if (arguments is! Map) return;
+    final x = arguments['x'];
+    final y = arguments['y'];
+    if (x is! num || y is! num || !x.isFinite || !y.isFinite) return;
+    final position = Offset(x.toDouble(), y.toDouble());
+
+    if (call.method == 'scrollSwipe') {
+      _handleMacTrackpadScroll(arguments, position);
+      return;
+    }
+    if (call.method == 'rotate') {
+      final turns = arguments['turns'];
+      if (turns is num && _isMacTrackpadHit(_canvasGestureKey, position)) {
+        _rotateDisplay(turns.sign.toInt());
+      }
+      return;
+    }
+    if (call.method != 'smartMagnify') return;
+
+    final canvas = _canvasGestureKey.currentContext?.findRenderObject();
+    if (canvas is! RenderBox || !canvas.attached) return;
+    final hit = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(
+      hit,
+      position,
+      View.of(context).viewId,
+    );
+    if (!hit.path.any((entry) => entry.target == canvas)) return;
+
+    final scale = _transformController.value.getMaxScaleOnAxis();
+    final fit = _session.defaultScaleModeFor(_session.mode);
+    if (_session.scaleMode != fit || (scale - 1).abs() > 0.01) {
+      _setScaleMode(fit);
+      return;
+    }
+    _autoPlay.pause();
+    _viewportCommands.setScale(
+      math.max(2, 1 / _zoomReferenceScale),
+      focalPoint: canvas.globalToLocal(position),
+    );
+  }
+
+  void _handleMacTrackpadScroll(
+    Map<Object?, Object?> arguments,
+    Offset position,
+  ) {
+    final dx = arguments['dx'];
+    final dy = arguments['dy'];
+    final trackpad = arguments['trackpad'] == true;
+    if (dx is! num || dy is! num || !dx.isFinite || !dy.isFinite) return;
+    final canvasHit = _isMacTrackpadHit(_canvasGestureKey, position);
+    final thumbnailHit = _isMacTrackpadHit(_thumbnailGestureKey, position);
+
+    if (canvasHit) {
+      if (dx.abs() > dy.abs() * 1.2) {
+        final minimum = trackpad ? 28.0 : 1.0;
+        if (dx.abs() < minimum ||
+            dx.abs() < dy.abs() * 1.2 ||
+            !_session.fitMode ||
+            _transformController.value.getMaxScaleOnAxis() > 1.01 ||
+            _session.mode == ViewerMode.longImage ||
+            _session.mode == ViewerMode.comic ||
+            HardwareKeyboard.instance.isControlPressed ||
+            HardwareKeyboard.instance.isMetaPressed) {
+          return;
+        }
+        _swipeSpread(dx < 0 ? 1 : -1);
+        return;
+      }
+      final minimum = trackpad ? 28.0 : 1.0;
+      if (dy.abs() < minimum ||
+          dy.abs() < dx.abs() * 1.2 ||
+          _transformController.value.getMaxScaleOnAxis() > 1.01 ||
+          _session.mode == ViewerMode.longImage ||
+          _session.mode == ViewerMode.comic ||
+          HardwareKeyboard.instance.isControlPressed ||
+          HardwareKeyboard.instance.isMetaPressed ||
+          _session.settings.interaction.wheelAction != WheelAction.navigate) {
+        return;
+      }
+      final direction = dy < 0 ? 1 : -1;
+      _move(
+        _session.settings.interaction.reverseWheel ? -direction : direction,
+      );
+      return;
+    }
+
+    if (!_thumbnailsVisible || !thumbnailHit) {
+      return;
+    }
+    if (trackpad) return;
+    if (dy.abs() < 1 || dy.abs() < dx.abs() * 1.2) return;
+    final direction = dy < 0 ? 1 : -1;
+    _move(_session.settings.interaction.reverseWheel ? -direction : direction);
+  }
+
+  bool _isMacTrackpadHit(GlobalKey key, Offset position) {
+    final target = key.currentContext?.findRenderObject();
+    if (target is! RenderBox || !target.attached) return false;
+    final hit = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(
+      hit,
+      position,
+      View.of(context).viewId,
+    );
+    return hit.path.any((entry) => entry.target == target);
+  }
+
+  bool get _macTrackpadGestures =>
+      defaultTargetPlatform == TargetPlatform.macOS &&
+      !_nativeTrackpadReady &&
+      !_colorPicker.active;
+
+  bool get _canTurnWithTrackpad => _macTrackpadGestures && _session.fitMode;
+
+  void _swipeSpread(int direction) {
+    _move(
+      _session.readingDirection == ReadingDirection.rightToLeft
+          ? -direction
+          : direction,
+    );
+  }
+
   Widget _buildCanvas(ImageEntry? entry) {
     if (entry == null) {
       final tokens = ViewerThemeTokens.of(context);
@@ -4667,6 +5291,7 @@ class _ViewerPageState extends State<ViewerPage>
           ? const EdgeInsets.only(top: _topBarHeight)
           : EdgeInsets.zero,
       child: Listener(
+        key: _canvasGestureKey,
         onPointerDown: (_) => _focusNode.requestFocus(),
         onPointerMove: (event) {
           if (event.down) _autoPlay.pause();
@@ -4690,6 +5315,7 @@ class _ViewerPageState extends State<ViewerPage>
               milliseconds: _session.settings.interaction.wheelIntervalMs,
             ),
             enabled:
+                !_nativeTrackpadReady &&
                 _session.settings.interaction.wheelAction ==
                     WheelAction.navigate &&
                 _session.mode != ViewerMode.longImage &&
@@ -4729,6 +5355,7 @@ class _ViewerPageState extends State<ViewerPage>
         _controller.scanProgress!.foundImages,
       );
     }
+    if (_openingInitialContent) return _l10n.archiveOpening;
     if (_controller.folderPath == null) return _l10n.folderNotOpened;
     final recursive =
         _controller.activeBrowseMode.isRecursive ||
@@ -4777,6 +5404,8 @@ class _ViewerPageState extends State<ViewerPage>
                 : imageSize;
             return ZoomableViewport(
               key: const ValueKey('single-viewport'),
+              onTrackpadSwipe: _canTurnWithTrackpad ? _move : null,
+              onTrackpadRotate: _macTrackpadGestures ? _rotateDisplay : null,
               initialTransform: restoredEntry ?? _modeRestoreTransform,
               resetTransform: restoredEntry,
               zoomOnWheel:
@@ -4788,10 +5417,7 @@ class _ViewerPageState extends State<ViewerPage>
               controller: _transformController,
               commands: _viewportCommands,
               resetRequest: _viewResetRequest,
-              startAtTop:
-                  _session.scaleMode == ViewScaleMode.fitWidth ||
-                  _session.mode == ViewerMode.longImage ||
-                  _session.mode == ViewerMode.comic,
+              startAtTop: _session.scaleMode == ViewScaleMode.fitWidth,
               startAtLeft: _session.scaleMode == ViewScaleMode.fitHeight,
               zoomAroundCenter:
                   _session.settings.interaction.zoomCenter ==
@@ -4859,11 +5485,12 @@ class _ViewerPageState extends State<ViewerPage>
           _metadataFuture ?? _resources.metadata(entry),
         ),
         if (metadataPeer != null)
-          Future<ImageMetadata?>.value(_resources.metadata(metadataPeer))
-              .then<ImageMetadata?>(
-                (value) => value,
-                onError: (Object error, StackTrace stack) => null,
-              ),
+          Future<ImageMetadata?>.value(
+            _resources.metadata(metadataPeer, priority: DecodePriority.visible),
+          ).then<ImageMetadata?>(
+            (value) => value,
+            onError: (Object error, StackTrace stack) => null,
+          ),
       ]);
     }
     return FutureBuilder<List<ImageMetadata?>>(
@@ -4942,9 +5569,7 @@ class _ViewerPageState extends State<ViewerPage>
               viewport,
               rotatedContent(contentSize),
               referenceScale,
-              startAtTop:
-                  _session.mode == ViewerMode.longImage ||
-                  _session.scaleMode == ViewScaleMode.fitWidth,
+              startAtTop: _session.scaleMode == ViewScaleMode.fitWidth,
               startAtLeft: _session.scaleMode == ViewScaleMode.fitHeight,
               metadataReady:
                   metadata != null && (next == null || peerMetadata != null),
@@ -4996,12 +5621,13 @@ class _ViewerPageState extends State<ViewerPage>
               initialTransform: restoredEntry ?? _modeRestoreTransform,
               resetTransform: restoredEntry,
               onHorizontalSwipe: _session.mode == ViewerMode.doublePage
-                  ? (direction) => _move(
-                      _session.readingDirection == ReadingDirection.rightToLeft
-                          ? -direction
-                          : direction,
-                    )
+                  ? _swipeSpread
                   : null,
+              onTrackpadSwipe:
+                  _canTurnWithTrackpad && _session.mode == ViewerMode.doublePage
+                  ? _swipeSpread
+                  : null,
+              onTrackpadRotate: _macTrackpadGestures ? _rotateDisplay : null,
               resetRequest: _viewResetRequest,
               zoomOnWheel:
                   _session.mode == ViewerMode.doublePage &&
@@ -5019,9 +5645,7 @@ class _ViewerPageState extends State<ViewerPage>
               onVerticalBoundary: _session.mode == ViewerMode.longImage
                   ? _onVerticalBoundary
                   : null,
-              startAtTop:
-                  _session.mode == ViewerMode.longImage ||
-                  _session.scaleMode == ViewScaleMode.fitWidth,
+              startAtTop: _session.scaleMode == ViewScaleMode.fitWidth,
               startAtLeft: _session.scaleMode == ViewScaleMode.fitHeight,
               onWheel: _session.mode == ViewerMode.longImage ? (_) {} : null,
               onInteractionUpdate: (scale) {
@@ -5253,11 +5877,13 @@ class _ViewerPageState extends State<ViewerPage>
               loopMode: _session.settings.animationLoopMode,
               defaultSpeed: _session.settings.animationSpeed,
               onError: (_) => _markAutoPlayFailed(entry.id),
+              onDisplayed: () => _markAutoPlayDisplayed(entry.id),
               playing:
                   playAnimation &&
                   !_gridVisible &&
                   !_colorPicker.active &&
                   !_animationSuspended &&
+                  !_windowHidden &&
                   _pageActive,
               onController: (controller) {
                 if (!mounted ||
@@ -5465,7 +6091,16 @@ class _ViewerPageState extends State<ViewerPage>
   }
 
   void _markAutoPlayFailed(String id) {
+    final version = _metadataVersion;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          !_disposing &&
+          _controller.currentEntry?.id == id &&
+          _metadataVersion == version) {
+        if (_openingInitialContent) _finishInitialContent();
+        _allowFolderScan();
+        _resources.setForegroundPending(false);
+      }
       if (mounted && !_disposing && _autoPlayVisibleIds.contains(id)) {
         _autoPlay.pause();
       }
@@ -5589,7 +6224,7 @@ class _ViewerPageState extends State<ViewerPage>
                             Row(
                               children: [
                                 Padding(
-                                  padding: const EdgeInsets.only(
+                                  padding: EdgeInsets.only(
                                     left: _topBarLeadingInset,
                                   ),
                                   child: Align(
@@ -5627,7 +6262,9 @@ class _ViewerPageState extends State<ViewerPage>
                                         onPressed: _toggleAlwaysOnTop,
                                         selected: _session.settings.alwaysOnTop,
                                       ),
-                                    windowButtons,
+                                    if (Theme.of(context).platform !=
+                                        TargetPlatform.macOS)
+                                      windowButtons,
                                   ],
                                 ),
                               ],
@@ -5969,7 +6606,9 @@ class _ViewerPageState extends State<ViewerPage>
       sortLabel: sortLabel,
       sortCompact: _topBarControlSize,
       pin: _topBarControlSize,
-      windowControls: _topBarFlushControlSize * 3,
+      windowControls: Theme.of(context).platform == TargetPlatform.macOS
+          ? 0
+          : _topBarFlushControlSize * 3,
     );
   }
 
@@ -6962,6 +7601,7 @@ class _ViewerPageState extends State<ViewerPage>
   Widget _buildBottomBar() => _hdrControlRegion(
     'thumbnails',
     ViewerBottomBar(
+      key: _thumbnailGestureKey,
       shortcuts: _shortcuts,
       controller: _controller,
       resources: _resources,
@@ -6973,8 +7613,9 @@ class _ViewerPageState extends State<ViewerPage>
       onCancelArchiveOpening: _controller.cancelArchiveOpen,
       onSelect: _select,
       showFileNames: _session.settings.showThumbnailFileNames,
-      viewportVisible: _thumbnailsVisible && _session.settings.showBottomBar,
+      viewportVisible: _thumbnailsVisible,
       interaction: _session.settings.interaction,
+      nativeTrackpadNavigation: _nativeTrackpadReady,
       onNavigate: _move,
     ),
   );
@@ -6987,13 +7628,15 @@ class _ViewerPageState extends State<ViewerPage>
             ? _doublePageStep(offset)
             : offset);
     final canMove =
-        anchor >= 0 &&
-        ((target >= 0 &&
-                target < _controller.entries.length &&
-                target != anchor) ||
-            (_session.settings.archiveAutoAdvance &&
-                _controller.isArchiveView &&
-                _controller.adjacentArchive(offset) != null));
+        _controller.canLoadFolderNavigation ||
+        !_controller.navigationPending &&
+            anchor >= 0 &&
+            ((target >= 0 &&
+                    target < _controller.entries.length &&
+                    target != anchor) ||
+                (_session.settings.archiveAutoAdvance &&
+                    _controller.isArchiveView &&
+                    _controller.adjacentArchive(offset) != null));
     final tokens = ViewerThemeTokens.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Center(
@@ -7064,6 +7707,7 @@ class _ViewerPageState extends State<ViewerPage>
     required bool showThumbnails,
   }) => LayoutBuilder(
     builder: (context, constraints) {
+      if (showThumbnails) _thumbnailsMounted = true;
       final infoWidth = math.min(
         _infoPanelWidth,
         math.max(_infoPanelMinWidth, constraints.maxWidth * 0.6),
@@ -7118,8 +7762,9 @@ class _ViewerPageState extends State<ViewerPage>
                                     'autoPlay',
                                     AutoPlayStatusIndicator(
                                       controller: _autoPlay,
-                                      position:
-                                          '${_controller.currentIndex + 1} / ${_controller.entries.length}',
+                                      position: _controller.navigationPending
+                                          ? _l10n.scanProgress(0, 0)
+                                          : '${_controller.currentIndex + 1} / ${_controller.entries.length}',
                                       onOptions: _showAutoPlayOptions,
                                     ),
                                   ),
@@ -7184,14 +7829,15 @@ class _ViewerPageState extends State<ViewerPage>
                         ],
                       ),
                     ),
-                    Visibility(
-                      visible: showThumbnails,
-                      maintainState: true,
-                      child: SizedBox(
-                        height: thumbnailHeight,
-                        child: _buildBottomBar(),
+                    if (_thumbnailsMounted)
+                      Visibility(
+                        visible: showThumbnails,
+                        maintainState: true,
+                        child: SizedBox(
+                          height: thumbnailHeight,
+                          child: _buildBottomBar(),
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),

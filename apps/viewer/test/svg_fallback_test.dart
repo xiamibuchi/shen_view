@@ -1,3 +1,7 @@
+// SvgImage's desktop OS gate still applies when the WebView plugin is mocked.
+@Tags(['platform'])
+library;
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';

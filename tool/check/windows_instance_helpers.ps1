@@ -1,3 +1,31 @@
+if (-not ('ShenViewSmokeLifecycle' -as [type])) {
+  Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class ShenViewSmokeLifecycle {
+  delegate bool Visit(IntPtr window, IntPtr context);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Visit callback, IntPtr context);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out int pid);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr GetProp(IntPtr window, string name);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern uint RegisterWindowMessage(string name);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+  public static bool Quit(int pid) {
+    uint message = RegisterWindowMessage("ShenView.Quit");
+    if (message == 0) return false;
+    bool sent = false;
+    EnumWindows((window, context) => {
+      int owner;
+      GetWindowThreadProcessId(window, out owner);
+      if (owner != pid || GetProp(window, "ShenView.SupportsQuit") == IntPtr.Zero) return true;
+      sent = PostMessage(window, message, IntPtr.Zero, IntPtr.Zero);
+      return !sent;
+    }, IntPtr.Zero);
+    return sent;
+  }
+}
+'@
+}
+
 function Set-ShenViewSmokeInstanceMode {
   param(
     [Parameter(Mandatory)][string]$ConfigPath,

@@ -8,6 +8,7 @@ import 'codec_process.dart';
 import 'decode_request.dart';
 import 'hdr_frame.dart';
 import 'hdr_input_metadata.dart';
+import 'startup_trace.dart';
 
 class RawEmbeddedPreview {
   const RawEmbeddedPreview(this.bytes, this.width, this.height);
@@ -70,6 +71,7 @@ class RawDeveloper {
   }) async {
     request?.throwIfCancelled();
     final helper = await CodecProcess.locate('viewer_raw', 'SHENVIEW_RAW');
+    StartupTrace.targetMark('raw.helper.begin', path);
     final bytes = await CodecProcess.run(
       helper,
       ['decode', path, '${targetWidth ?? 0}', '${targetHeight ?? 0}'],
@@ -78,7 +80,13 @@ class RawDeveloper {
       maxOutput: maxPixels * 6 + 256,
     );
     request?.throwIfCancelled();
-    final result = await compute(_png, (bytes, targetWidth, targetHeight));
+    StartupTrace.targetMark('raw.helper.end', path);
+    final result = await compute(rawBitmapToPng, (
+      bytes,
+      targetWidth,
+      targetHeight,
+    ));
+    StartupTrace.targetMark('raw.transfer_encoded', path);
     request?.throwIfCancelled();
     return result;
   }
@@ -170,7 +178,7 @@ HdrFrame _linearFrame(Uint8List bytes) {
   return HdrFrame.fromRaw(bytes, encoding: HdrEncoding.sceneLinear);
 }
 
-Uint8List _png((Uint8List, int?, int?) input) {
+Uint8List rawBitmapToPng((Uint8List, int?, int?) input) {
   final bytes = input.$1;
   final end = bytes.indexOf(10);
   if (end < 0 || end > 80) throw const FormatException('RAW bitmap header');
@@ -185,19 +193,32 @@ Uint8List _png((Uint8List, int?, int?) input) {
       bytes.length - end - 1 != width * height * 6) {
     throw const FormatException('RAW bitmap budget');
   }
-  final data = ByteData.sublistView(bytes, end + 1);
-  var image = imaging.Image(
-    width: width,
-    height: height,
-    format: imaging.Format.uint16,
-  );
-  for (final p in image) {
-    final offset = (p.y * width + p.x) * 6;
-    p.setRgb(
-      data.getUint16(offset, Endian.little),
-      data.getUint16(offset + 2, Endian.little),
-      data.getUint16(offset + 4, Endian.little),
-    );
+  // The helper writes little-endian RGB16. Copy complete rows on supported
+  // little-endian desktops; retain explicit conversion on other hosts.
+  var image = Endian.host == Endian.little
+      ? imaging.Image.fromBytes(
+          width: width,
+          height: height,
+          bytes: bytes.buffer,
+          bytesOffset: bytes.offsetInBytes + end + 1,
+          format: imaging.Format.uint16,
+          numChannels: 3,
+        )
+      : imaging.Image(
+          width: width,
+          height: height,
+          format: imaging.Format.uint16,
+        );
+  if (Endian.host != Endian.little) {
+    final data = ByteData.sublistView(bytes, end + 1);
+    for (final pixel in image) {
+      final offset = (pixel.y * width + pixel.x) * 6;
+      pixel.setRgb(
+        data.getUint16(offset, Endian.little),
+        data.getUint16(offset + 2, Endian.little),
+        data.getUint16(offset + 4, Endian.little),
+      );
+    }
   }
   var scale = 1.0;
   if (input.$2 case final int width when width > 0) {
@@ -214,5 +235,7 @@ Uint8List _png((Uint8List, int?, int?) input) {
       interpolation: imaging.Interpolation.average,
     );
   }
-  return imaging.encodePng(image);
+  // This PNG is a transient bridge to Flutter's codec, never a saved photo.
+  // Stored DEFLATE blocks preserve RGB16 while avoiding recompression work.
+  return imaging.encodePng(image, level: 0);
 }

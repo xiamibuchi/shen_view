@@ -1,3 +1,6 @@
+@Tags(['platform'])
+library;
+
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -64,7 +67,7 @@ void main() {
   );
 
   final binding = TestDefaultBinaryMessengerBinding.instance;
-  const service = FileAssociationService();
+  const service = FileAssociationService(platform: TargetPlatform.windows);
   final calls = <MethodCall>[];
   var mode = 'portable';
   var registered = <String>{'jpg', 'png'};
@@ -142,7 +145,7 @@ void main() {
             const Scaffold(
               body: RepaintBoundary(
                 key: ValueKey('capture'),
-                child: FileAssociationsDialog(),
+                child: FileAssociationsDialog(service: service),
               ),
             ),
       );
@@ -175,6 +178,7 @@ void main() {
       expect(calls.where((call) => call.method == 'read'), isNotEmpty);
       expect(changes, 0);
     },
+    skip: !Platform.isWindows,
   );
 
   testWidgets(
@@ -188,7 +192,7 @@ void main() {
         zip,
         220,
         scrollable: find.descendant(
-          of: find.byType(ListView),
+          of: find.byKey(const ValueKey('associations.scroll')),
           matching: find.byType(Scrollable),
         ),
       );
@@ -286,6 +290,19 @@ void main() {
               .toList();
           expect(switches, isNotEmpty);
           final apply = find.byKey(const ValueKey('associations.apply'));
+          final scroll = find.byKey(const ValueKey('associations.scroll'));
+          final surface = find
+              .descendant(
+                of: find.byType(Dialog),
+                matching: find.byType(Material),
+              )
+              .first;
+          expect(tester.getRect(scroll).right, tester.getRect(surface).right);
+          expect(find.byType(Scrollable), findsOneWidget);
+          final actionsBeforeScroll = tester.getRect(apply);
+          await tester.drag(scroll, const Offset(0, -300));
+          await tester.pumpAndSettle();
+          expect(tester.getRect(apply), actionsBeforeScroll);
           final close = find.ancestor(
             of: find.text('关闭'),
             matching: find.byType(AppButton),

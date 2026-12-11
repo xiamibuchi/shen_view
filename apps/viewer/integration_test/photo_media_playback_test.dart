@@ -10,6 +10,7 @@ import 'package:shen_view/src/application/app_config_store.dart';
 import 'package:shen_view/src/application/locale_controller.dart';
 import 'package:shen_view/src/domain/viewer_settings.dart';
 import 'package:shen_view/src/presentation/animation_playback_bar.dart';
+import 'package:path/path.dart' as paths;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -77,16 +78,19 @@ void main() {
           expect(position['samples'], greaterThan(0), reason: name);
           expect(position['queuedBytes'], inInclusiveRange(0, 48000));
         }
-        c.setSuspended(true);
+        // Suspension belongs to the page lifecycle; changing only the child
+        // controller would be overwritten by the next parent rebuild.
+        final window = tester.state(find.byType(ViewerPage)) as WindowListener;
+        window.onWindowMinimize();
         final paused = c.positionMs;
         await tester.pump(const Duration(milliseconds: 200));
-        expect(c.positionMs, paused);
+        expect(c.positionMs, paused, reason: name);
         final stopped = await audio.invokeMapMethod<String, Object?>(
           'position',
         );
         expect(stopped!['queuedBytes'], 0);
         c.setSpeed(2);
-        c.setSuspended(false);
+        window.onWindowRestore();
         await _until(tester, () => c.positionMs > paused + 100);
         c.setPlaying(false);
         c.step(-1);
@@ -98,6 +102,8 @@ void main() {
         expect(closed!['queuedBytes'], 0);
       }
     },
+    // CI runners have no audio output device; audio playback needs a desktop.
+    skip: Platform.environment['CI'] == 'true',
     timeout: const Timeout(Duration(minutes: 3)),
   );
 
@@ -133,7 +139,9 @@ Future<void> _open(WidgetTester tester, String path) async {
         animationAutoPlay: false,
         animationControlsMode: AnimationControlsMode.always,
       ),
-      configStore: AppConfigStore(filePath: '${root.path}/config.json'),
+      configStore: AppConfigStore(
+        filePath: paths.join(root.path, 'config.json'),
+      ),
       localeController: AppLocaleController()..setPreference('zh'),
     ),
   );

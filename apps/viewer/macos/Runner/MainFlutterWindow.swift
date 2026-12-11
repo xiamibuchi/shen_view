@@ -128,16 +128,21 @@ private final class NativeImageDecodeQueue {
 }
 
 private final class NativeMediaAudio {
-  private let engine = AVAudioEngine()
-  private let player = AVAudioPlayerNode()
-  private let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
+  private final class Graph {
+    let engine = AVAudioEngine()
+    let player = AVAudioPlayerNode()
+    let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
+    init() {
+      engine.attach(player)
+      engine.connect(player, to: engine.mainMixerNode, format: format)
+    }
+  }
+  private var graph: Graph?
   private var owner = -1
   private var generation = 0
   private var queued = 0
   private let channel: FlutterMethodChannel
   init(controller: FlutterViewController) {
-    engine.attach(player)
-    engine.connect(player, to: engine.mainMixerNode, format: format)
     channel = FlutterMethodChannel(name: "shenview/media_audio", binaryMessenger: controller.engine.binaryMessenger)
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self = self else { return }
@@ -146,23 +151,31 @@ private final class NativeMediaAudio {
         guard let id = call.arguments as? Int else { result(FlutterError(code: "arguments", message: "Invalid audio owner", details: nil)); return }
         self.stop()
         do {
-          try self.engine.start()
+          NativeStartupTrace.mark("native.audio.open.begin")
+          let graph = self.graph ?? Graph()
+          self.graph = graph
+          try graph.engine.start()
           self.owner = id
-          self.player.play()
+          graph.player.play()
+          NativeStartupTrace.mark("native.audio.open.end")
           result(nil)
-        } catch { result(FlutterError(code: "audio_device", message: error.localizedDescription, details: nil)) }
+        } catch {
+          self.stop()
+          self.graph = nil
+          result(FlutterError(code: "audio_device", message: error.localizedDescription, details: nil))
+        }
       case "stop":
         if call.arguments as? Int == self.owner { self.stop() }
         result(nil)
       case "write":
         guard let args = call.arguments as? [String: Any], let id = args["owner"] as? Int,
-              id == self.owner, let data = args["bytes"] as? FlutterStandardTypedData,
+              id == self.owner, let graph = self.graph, let data = args["bytes"] as? FlutterStandardTypedData,
               !data.data.isEmpty, data.data.count <= 8192, data.data.count % 4 == 0 else {
           result(FlutterError(code: "audio_session", message: "Invalid PCM session", details: nil)); return
         }
         if self.queued + data.data.count > 48000 { result(false); return }
         let frames = AVAudioFrameCount(data.data.count / 4)
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: self.format, frameCapacity: frames),
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: graph.format, frameCapacity: frames),
               let channels = buffer.floatChannelData else { result(false); return }
         buffer.frameLength = frames
         data.data.withUnsafeBytes { raw in
@@ -176,7 +189,7 @@ private final class NativeMediaAudio {
         }
         self.queued += data.data.count
         let generation = self.generation
-        self.player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+        graph.player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
           DispatchQueue.main.async {
             guard let self = self, self.generation == generation else { return }
             self.queued -= data.data.count
@@ -184,7 +197,9 @@ private final class NativeMediaAudio {
         }
         result(true)
       case "position":
-        let time = self.player.lastRenderTime.flatMap { self.player.playerTime(forNodeTime: $0) }
+        let time = self.graph.flatMap { graph in
+          graph.player.lastRenderTime.flatMap { graph.player.playerTime(forNodeTime: $0) }
+        }
         result(["samples": time?.sampleTime ?? 0, "queuedBytes": self.queued])
       default: result(FlutterMethodNotImplemented)
       }
@@ -192,8 +207,8 @@ private final class NativeMediaAudio {
   }
   private func stop() {
     generation += 1
-    player.stop()
-    engine.stop()
+    graph?.player.stop()
+    graph?.engine.stop()
     queued = 0
     owner = -1
   }
@@ -201,6 +216,17 @@ private final class NativeMediaAudio {
 }
 
 class MainFlutterWindow: NSWindow {
+  private struct ScrollGesture {
+    var dx: CGFloat = 0
+    var dy: CGFloat = 0
+    var stepDx: CGFloat = 0
+    var stepDy: CGFloat = 0
+    var point: NSPoint = .zero
+    var trackpad = false
+    var reported = false
+    var lastReport: TimeInterval?
+  }
+
   private var mediaAudio: NativeMediaAudio?
   private let imageDecodeQueue = NativeImageDecodeQueue { path, arguments, metadata, cancelled in
     try? MainFlutterWindow.decode(path: path, arguments: arguments, metadata: metadata, cancelled: cancelled)
@@ -208,22 +234,255 @@ class MainFlutterWindow: NSWindow {
   private var hdrDisplay: NativeHdrDisplay?
   private var systemResourceChannel: FlutterMethodChannel?
   private var materialEffectsChannel: FlutterMethodChannel?
+  private var windowControlsChannel: FlutterMethodChannel?
+  private var trackpadChannel: FlutterMethodChannel?
+  private var trackpadMonitor: Any?
+  private var rotationRecognizer: NSRotationGestureRecognizer?
+  private var scrollGesture: ScrollGesture?
+  private var scrollFinish: DispatchWorkItem?
+  private var scrollRepeatInterval: TimeInterval = 0.18
+  private var rotation = CGFloat.zero
+  private var rotationPoint = NSPoint.zero
+  private var rotationReported = false
+  private var windowControlsVisible = true
 
-  deinit { imageDecodeQueue.stop() }
+  deinit {
+    if let trackpadMonitor {
+      NSEvent.removeMonitor(trackpadMonitor)
+    }
+    imageDecodeQueue.stop()
+  }
 
   override func awakeFromNib() {
+    NativeStartupTrace.mark("native.window.begin")
     let flutterViewController = FlutterViewController()
+    trackpadChannel = FlutterMethodChannel(name: "shenview/macos_trackpad",
+                                           binaryMessenger: flutterViewController.engine.binaryMessenger)
+    trackpadChannel?.setMethodCallHandler { [weak self] call, result in
+      switch call.method {
+      case "ready":
+        result(true)
+      case "setRepeatInterval":
+        let milliseconds = (call.arguments as? [String: Any])?["milliseconds"] as? Int
+        if let milliseconds, milliseconds > 0 {
+          self?.scrollRepeatInterval = min(1, max(0.08, Double(milliseconds) / 1000))
+        }
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    trackpadMonitor = NSEvent.addLocalMonitorForEvents(
+      matching: [.scrollWheel, .smartMagnify]
+    ) { [weak self] event in
+      guard let self, self.isKeyWindow,
+            let point = self.flutterPoint(for: event) else {
+        return event
+      }
+      switch event.type {
+      case .smartMagnify:
+        self.trackpadChannel?.invokeMethod(
+          "smartMagnify", arguments: ["x": point.x, "y": point.y])
+        return nil
+      case .scrollWheel:
+        self.handleTrackpadScroll(event, point: point)
+        return event
+      default:
+        return event
+      }
+    }
+    NativeStartupTrace.mark("native.engine.created")
     let windowFrame = self.frame
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
+    let rotation = NSRotationGestureRecognizer(
+      target: self, action: #selector(rotationGestureChanged(_:)))
+    flutterViewController.view.addGestureRecognizer(rotation)
+    rotationRecognizer = rotation
+    NativeStartupTrace.mark("native.plugins.begin")
     RegisterGeneratedPlugins(registry: flutterViewController)
+    NativeStartupTrace.mark("native.plugins.end")
+    NativeStartupTrace.register(on: flutterViewController)
+    NativeStartupTrace.mark("native.audio.begin")
     mediaAudio = NativeMediaAudio(controller: flutterViewController)
+    NativeStartupTrace.mark("native.audio.end")
     (NSApplication.shared.delegate as? AppDelegate)?.registerInstanceChannel(on: flutterViewController)
     registerNativeImageDecoder(on: flutterViewController)
     registerSystemResources(on: flutterViewController)
     registerMaterialEffects(on: flutterViewController)
+    registerWindowControls(on: flutterViewController)
+    NativeStartupTrace.mark("native.hdr.begin")
     hdrDisplay = NativeHdrDisplay(controller: flutterViewController)
+    NativeStartupTrace.mark("native.hdr.end")
     super.awakeFromNib()
+    NativeStartupTrace.mark("native.window.end")
+  }
+
+  private func flutterPoint(for event: NSEvent) -> NSPoint? {
+    guard let view = contentViewController?.view else { return nil }
+    return flutterPoint(fromViewPoint: view.convert(event.locationInWindow, from: nil))
+  }
+
+  private func flutterPoint(fromViewPoint point: NSPoint) -> NSPoint? {
+    guard let view = contentViewController?.view else { return nil }
+    guard view.bounds.contains(point) else { return nil }
+    return NSPoint(
+      x: point.x - view.bounds.minX,
+      y: view.isFlipped ? point.y - view.bounds.minY : view.bounds.maxY - point.y
+    )
+  }
+
+  private func handleTrackpadScroll(_ event: NSEvent, point: NSPoint) {
+    guard event.momentumPhase.isEmpty else { return }
+    scrollFinish?.cancel()
+    if event.phase.contains(.began) || event.phase.contains(.mayBegin) {
+      scrollGesture = ScrollGesture(point: point, trackpad: event.hasPreciseScrollingDeltas)
+    } else if scrollGesture == nil {
+      scrollGesture = ScrollGesture(point: point, trackpad: event.hasPreciseScrollingDeltas)
+    }
+    if !event.phase.contains(.ended) && !event.phase.contains(.cancelled) {
+      scrollGesture?.dx += event.scrollingDeltaX
+      scrollGesture?.dy += event.scrollingDeltaY
+      scrollGesture?.stepDx += event.scrollingDeltaX
+      scrollGesture?.stepDy += event.scrollingDeltaY
+      scrollGesture?.point = point
+      reportScrollGestureIfNeeded(at: event.timestamp)
+    }
+    if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
+      finishScrollGesture()
+      return
+    }
+    let finish = DispatchWorkItem { [weak self] in self?.finishScrollGesture() }
+    scrollFinish = finish
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.14, execute: finish)
+  }
+
+  private func finishScrollGesture() {
+    scrollFinish?.cancel()
+    scrollFinish = nil
+    guard let gesture = scrollGesture else { return }
+    scrollGesture = nil
+    if !gesture.trackpad && !gesture.reported {
+      sendSwipe(
+        dx: gesture.dx, dy: gesture.dy,
+        point: gesture.point, trackpad: gesture.trackpad)
+    }
+  }
+
+  private func reportScrollGestureIfNeeded(at timestamp: TimeInterval) {
+    guard var gesture = scrollGesture, !gesture.reported else { return }
+    let threshold: CGFloat = gesture.trackpad ? 40 : 1
+    let horizontal = abs(gesture.stepDx) > abs(gesture.stepDy) * 1.2
+    let vertical = abs(gesture.stepDy) > abs(gesture.stepDx) * 1.2
+    guard (horizontal && abs(gesture.stepDx) >= threshold) ||
+          (vertical && abs(gesture.stepDy) >= threshold) else {
+      return
+    }
+    let reportDx = gesture.stepDx
+    let reportDy = gesture.stepDy
+    if gesture.trackpad {
+      if let lastReport = gesture.lastReport,
+         timestamp - lastReport < scrollRepeatInterval {
+        return
+      }
+      gesture.stepDx = 0
+      gesture.stepDy = 0
+      gesture.lastReport = timestamp
+    } else {
+      gesture.reported = true
+    }
+    scrollGesture = gesture
+    sendSwipe(
+      dx: reportDx, dy: reportDy,
+      point: gesture.point, trackpad: gesture.trackpad)
+  }
+
+  private func sendSwipe(dx: CGFloat, dy: CGFloat, point: NSPoint, trackpad: Bool) {
+    guard abs(dx) >= 1 || abs(dy) >= 1 else { return }
+    trackpadChannel?.invokeMethod("scrollSwipe", arguments: [
+      "x": point.x,
+      "y": point.y,
+      "dx": dx,
+      "dy": dy,
+      "trackpad": trackpad,
+    ])
+  }
+
+  @objc private func rotationGestureChanged(_ recognizer: NSRotationGestureRecognizer) {
+    guard let view = recognizer.view,
+          let point = flutterPoint(fromViewPoint: recognizer.location(in: view)) else {
+      return
+    }
+    let threshold = CGFloat(12 * Double.pi / 180)
+    rotationPoint = point
+    switch recognizer.state {
+    case .began:
+      rotationReported = false
+      rotation = CGFloat(recognizer.rotation)
+    case .changed:
+      rotation = CGFloat(recognizer.rotation)
+      if !rotationReported && abs(rotation) >= threshold {
+        rotationReported = true
+        sendRotation(rotation)
+      }
+    case .ended, .cancelled, .failed:
+      rotation = CGFloat(recognizer.rotation)
+      if !rotationReported && abs(rotation) >= threshold {
+        sendRotation(rotation)
+      }
+      rotation = 0
+      rotationReported = false
+    default:
+      break
+    }
+  }
+
+  private func sendRotation(_ amount: CGFloat) {
+    trackpadChannel?.invokeMethod("rotate", arguments: [
+      "x": rotationPoint.x,
+      "y": rotationPoint.y,
+      "turns": amount > 0 ? -1 : 1,
+    ])
+  }
+
+  private func registerWindowControls(on controller: FlutterViewController) {
+    let channel = FlutterMethodChannel(name: "shenview/window_controls",
+                                      binaryMessenger: controller.engine.binaryMessenger)
+    windowControlsChannel = channel
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else { result(nil); return }
+      guard call.method == "setVisible", let visible = call.arguments as? Bool else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      self.windowControlsVisible = visible
+      self.layoutWindowControls()
+      result(nil)
+    }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(windowControlsResized),
+      name: NSWindow.didResizeNotification, object: self)
+  }
+
+  @objc private func windowControlsResized(_ notification: Notification) {
+    layoutWindowControls()
+  }
+
+  private func layoutWindowControls() {
+    guard let content = contentView,
+          let close = standardWindowButton(.closeButton),
+          let container = close.superview else { return }
+    // window_manager hides this ancestor in frameless mode; expose it only
+    // while the floating toolbar is visible.
+    container.superview?.isHidden = !windowControlsVisible
+    for kind: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
+      guard let button = standardWindowButton(kind) else { continue }
+      button.isHidden = !windowControlsVisible
+      let contentY = content.isFlipped ? 22.0 : content.bounds.height - 22.0
+      let centerY = container.convert(NSPoint(x: 0, y: contentY), from: content).y
+      button.setFrameOrigin(NSPoint(x: button.frame.origin.x,
+                                    y: centerY - button.frame.height / 2))
+    }
   }
 
   private func registerMaterialEffects(on controller: FlutterViewController) {
@@ -404,8 +663,6 @@ class MainFlutterWindow: NSWindow {
         : CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
       guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: preserveHdr ? 32 : 8, bytesPerRow: width * bytesPerPixel, space: colorSpace, bitmapInfo: bitmapInfo) else { return false }
       if cancelled() { return false }
-      context.translateBy(x: 0, y: CGFloat(height))
-      context.scaleBy(x: 1, y: -1)
       context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
       return true
     }
@@ -431,9 +688,12 @@ private final class NativeHdrView: NSView {
 private final class NativeHdrDisplay {
   private weak var controller: FlutterViewController?
   private let channel: FlutterMethodChannel
-  private let device: MTLDevice?
-  private let queue: MTLCommandQueue?
-  private let context: CIContext?
+  private lazy var device = MTLCreateSystemDefaultDevice()
+  private lazy var queue = device?.makeCommandQueue()
+  private lazy var context = device.map { CIContext(mtlDevice: $0, options: [
+    .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!,
+    .workingFormat: CIFormat.RGBAh, .cacheIntermediates: false,
+  ]) }
   private let colorSpace = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
   private var frames: [Int: Frame] = [:]
   private var output = "SDR"
@@ -447,13 +707,6 @@ private final class NativeHdrDisplay {
 
   init(controller: FlutterViewController) {
     self.controller = controller
-    let metalDevice = MTLCreateSystemDefaultDevice()
-    device = metalDevice
-    queue = metalDevice?.makeCommandQueue()
-    context = metalDevice.map { CIContext(mtlDevice: $0, options: [
-      .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!,
-      .workingFormat: CIFormat.RGBAh, .cacheIntermediates: false,
-    ]) }
     channel = FlutterMethodChannel(name: "shenview/hdr_display",
                                    binaryMessenger: controller.engine.binaryMessenger)
     channel.setMethodCallHandler { [weak self] call, result in
@@ -501,7 +754,7 @@ private final class NativeHdrDisplay {
   private func capabilities() -> [String: Any] {
     let screen = controller?.view.window?.screen
     let headroom = screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1
-    let available = device != nil && queue != nil && context != nil && headroom > 1
+    let available = headroom > 1 && queue != nil
     let nextOutput = available
       ? "EDR-\(screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] ?? 0)" : "SDR"
     if nextOutput != output {
@@ -589,6 +842,13 @@ private final class NativeHdrDisplay {
       .composited(over: CIImage(color: .clear).cropped(to: bounds))
       .cropped(to: bounds)
     context.render(image, to: drawable.texture, commandBuffer: commands, bounds: bounds, colorSpace: colorSpace)
+    if NativeStartupTrace.enabled {
+      drawable.addPresentedHandler { drawable in
+        let time = drawable.presentedTime
+        DispatchQueue.main.async { NativeStartupTrace.hdrPresented(at: time) }
+      }
+    }
+    NativeStartupTrace.mark("native.hdr.submit")
     commands.present(drawable)
     commands.commit()
     frame.view.isHidden = false

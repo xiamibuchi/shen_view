@@ -2,7 +2,10 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as paths;
 
 import '../../l10n/app_localizations.dart';
@@ -16,6 +19,9 @@ import 'components/app_button.dart';
 import 'components/app_input.dart';
 import 'components/app_interactive_surface.dart';
 import 'localized_error.dart';
+import 'macos_scroll_controller.dart';
+import 'macos_trackpad_gesture.dart';
+import 'macos_trackpad_pan_detector.dart';
 import 'theme/app_styles.dart';
 import 'theme/app_theme.dart';
 
@@ -49,8 +55,20 @@ class ChapterDirectoryTree extends StatefulWidget {
   State<ChapterDirectoryTree> createState() => _ChapterDirectoryTreeState();
 }
 
+class _DirectoryScrollBehavior extends MaterialScrollBehavior {
+  const _DirectoryScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices =>
+      defaultTargetPlatform == TargetPlatform.macOS
+      ? ({...super.dragDevices}..remove(PointerDeviceKind.trackpad))
+      : super.dragDevices;
+}
+
 class _ChapterDirectoryTreeState extends State<ChapterDirectoryTree> {
-  final _scroll = ScrollController();
+  final _scroll = MacosScrollController(
+    pointerScale: defaultTargetPlatform == TargetPlatform.macOS ? 0.5 : 1,
+  );
   final _search = TextEditingController();
   final _indices = <String, FolderIndexResult>{};
   final _childrenCache = <String, List<_DirectoryNode>>{};
@@ -104,6 +122,31 @@ class _ChapterDirectoryTreeState extends State<ChapterDirectoryTree> {
     _indexOptions = _options;
     unawaited(_revealCurrent());
   }
+
+  void _trackpadScrollStart(ScaleStartDetails details) {
+    if (defaultTargetPlatform != TargetPlatform.macOS ||
+        HardwareKeyboard.instance.isControlPressed) {
+      return;
+    }
+  }
+
+  void _trackpadScrollUpdate(ScaleUpdateDetails details) {
+    if (!_scroll.hasClients ||
+        HardwareKeyboard.instance.isControlPressed ||
+        details.focalPointDelta.dy.abs() <=
+            details.focalPointDelta.dx.abs() * 1.2) {
+      return;
+    }
+    final position = _scroll.position;
+    _scroll.jumpTo(
+      (position.pixels - details.focalPointDelta.dy * 0.5).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      ),
+    );
+  }
+
+  void _trackpadScrollEnd(ScaleEndDetails details) {}
 
   @override
   void didUpdateWidget(covariant ChapterDirectoryTree oldWidget) {
@@ -529,24 +572,35 @@ class _ChapterDirectoryTreeState extends State<ChapterDirectoryTree> {
                       ],
                     ),
                   )
-                : ListView.builder(
-                    key: const ValueKey('directory.rows'),
-                    controller: _scroll,
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                    itemExtent: 36,
-                    itemCount: rows.length + (leaf ? 1 : 0),
-                    itemBuilder: (context, index) => index == rows.length
-                        ? Padding(
-                            key: const ValueKey('directory.noChildren'),
-                            padding: const EdgeInsets.only(left: 6),
-                            child: Text(
-                              l10n.directoryNoChildren,
-                              style: AppTextStyles.caption.copyWith(
-                                color: tokens.textTertiary,
-                              ),
-                            ),
-                          )
-                        : _buildRow(rows[index].$1, rows[index].$2, l10n),
+                : ScrollConfiguration(
+                    behavior: const _DirectoryScrollBehavior(),
+                    child: MacosTrackpadPanDetector(
+                      onStart: _trackpadScrollStart,
+                      onUpdate: _trackpadScrollUpdate,
+                      onEnd: _trackpadScrollEnd,
+                      child: ListView.builder(
+                        key: const ValueKey('directory.rows'),
+                        controller: _scroll,
+                        physics: defaultTargetPlatform == TargetPlatform.macOS
+                            ? const MacosBrowseScrollPhysics()
+                            : null,
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                        itemExtent: 36,
+                        itemCount: rows.length + (leaf ? 1 : 0),
+                        itemBuilder: (context, index) => index == rows.length
+                            ? Padding(
+                                key: const ValueKey('directory.noChildren'),
+                                padding: const EdgeInsets.only(left: 6),
+                                child: Text(
+                                  l10n.directoryNoChildren,
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: tokens.textTertiary,
+                                  ),
+                                ),
+                              )
+                            : _buildRow(rows[index].$1, rows[index].$2, l10n),
+                      ),
+                    ),
                   ),
           ),
         ],

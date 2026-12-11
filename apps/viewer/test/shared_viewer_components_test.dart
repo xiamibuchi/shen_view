@@ -134,7 +134,10 @@ void main() {
           _host(
             ViewerPage(
               key: ValueKey('empty-$themeName'),
-              initialSettings: const ViewerSettings(showDirectoryPanel: false),
+              initialSettings: const ViewerSettings(
+                openRecentOnNewWindow: false,
+                showDirectoryPanel: false,
+              ),
               configStore: AppConfigStore(
                 filePath: '${directory.path}/empty-$themeName-config.json',
               ),
@@ -167,13 +170,15 @@ void main() {
           );
           await tester.pump();
           if (tester
-              .widgetList<RawImage>(
-                find.descendant(
-                  of: find.byType(ZoomableViewport),
-                  matching: find.byType(RawImage),
-                ),
-              )
-              .any((n) => n.image != null)) {
+                  .widgetList<RawImage>(
+                    find.descendant(
+                      of: find.byType(ZoomableViewport),
+                      matching: find.byType(RawImage),
+                    ),
+                  )
+                  .any((n) => n.image != null) &&
+              find.byType(CircularProgressIndicator).evaluate().isEmpty &&
+              find.byType(LinearProgressIndicator).evaluate().isEmpty) {
             break;
           }
         }
