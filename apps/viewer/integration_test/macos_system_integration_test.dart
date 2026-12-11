@@ -152,7 +152,8 @@ void main() {
             .writeAsString(const JsonEncoder.withIndent('  ').convert(report));
       }
     },
-    skip: !Platform.isMacOS,
+    // LaunchServices registration and share providers need a logged-in desktop session.
+    skip: !Platform.isMacOS || Platform.environment['CI'] == 'true',
     timeout: const Timeout(Duration(seconds: 60)),
   );
 }
