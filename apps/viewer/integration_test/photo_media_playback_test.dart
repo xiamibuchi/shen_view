@@ -102,6 +102,8 @@ void main() {
         expect(closed!['queuedBytes'], 0);
       }
     },
+    // CI runners have no audio output device; audio playback needs a desktop.
+    skip: Platform.environment['CI'] == 'true',
     timeout: const Timeout(Duration(minutes: 3)),
   );
 
