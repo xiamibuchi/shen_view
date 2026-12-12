@@ -124,6 +124,17 @@ check_clean_tree() {
   fi
   return 0
 }
+# Build and test outputs are often untracked; only tracked source changes
+# invalidate the release source state.
+check_clean_source() {
+  local tracked
+  tracked=$(git -C "$repository_root" status --porcelain --untracked-files=no)
+  if [[ -n $tracked ]]; then
+    printf '%s\n' "$tracked" >&2
+    return 1
+  fi
+  return 0
+}
 if [[ $require_clean -eq 1 ]] && ! check_clean_tree; then
   fail 'working tree has uncommitted changes; commit or remove them before a release build'
 fi
@@ -452,7 +463,7 @@ if [[ $notarize -eq 1 && $notarized == true ]]; then
     "$repository_root/packaging/channels/homebrew/shenview.rb.in" > "$cask_dir/shenview.rb"
 fi
 
-if check_clean_tree; then
+if check_clean_source; then
   source_dirty=false
 else
   source_dirty=true
