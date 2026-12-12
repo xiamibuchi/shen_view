@@ -128,7 +128,8 @@ check_clean_tree() {
 # invalidate the release source state.
 check_clean_source() {
   local tracked
-  tracked=$(git -C "$repository_root" status --porcelain --untracked-files=no)
+  # CocoaPods rewrites its lockfile during the app build; it is not source.
+  tracked=$(git -C "$repository_root" status --porcelain --untracked-files=no -- . ':(exclude)apps/viewer/macos/Podfile.lock')
   if [[ -n $tracked ]]; then
     printf '%s\n' "$tracked" >&2
     return 1
