@@ -23,6 +23,50 @@ import 'package:shen_view/src/domain/folder_index_result.dart';
 import 'package:shen_view/src/domain/viewer_settings.dart';
 
 void main() {
+  test(
+    'archive progress keeps a reading anchor only for its saved page',
+    () async {
+      final root = await Directory.systemTemp.createTemp(
+        'viewer-archive-anchor',
+      );
+      _tempDirectoryTeardown(root);
+      final source = File(_path(root, 'book.cbz'))
+        ..writeAsBytesSync(
+          _zipBytes({
+            '1.png': [1],
+            '2.png': [2],
+          }),
+        );
+      final config = await _configStore();
+      final history = ReadingStateStore(config);
+      await history.load();
+      final key = ReadingStateStore.archiveKey(source.path);
+      await history.save(
+        key,
+        const ReadingState(
+          entryPath: '1.png',
+          pageFraction: 0.8,
+          crossFraction: 0.3,
+        ),
+      );
+      final controller = ViewerController(
+        configStore: config,
+        readingStates: history,
+      );
+      addTearDown(controller.dispose);
+      expect(await controller.openArchive(source), ArchiveOpenOutcome.opened);
+      await controller.flushPersistence();
+      expect(history[key]!.pageFraction, 0.8);
+      expect(history[key]!.crossFraction, 0.3);
+
+      controller.select(1);
+      await controller.flushPersistence();
+      expect(history[key]!.entryPath, '2.png');
+      expect(history[key]!.pageFraction, isNull);
+      expect(history[key]!.crossFraction, isNull);
+    },
+  );
+
   test('book reading history restores a chapter', () async {
     final root = await Directory.systemTemp.createTemp('viewer-chapter-resume');
     _tempDirectoryTeardown(root);
