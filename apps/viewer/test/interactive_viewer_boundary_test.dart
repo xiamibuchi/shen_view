@@ -5,6 +5,39 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shen_view/src/presentation/zoomable_viewport.dart';
 
 void main() {
+  testWidgets('a moving pinch keeps the same image point under the fingers', (
+    tester,
+  ) async {
+    final controller = TransformationController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ZoomableViewport(
+          contentSize: const Size(1600, 1200),
+          controller: controller,
+          child: const ColoredBox(color: Colors.blue),
+        ),
+      ),
+    );
+    final left = await tester.startGesture(const Offset(300, 300));
+    final right = await tester.startGesture(const Offset(500, 300));
+    await right.moveTo(const Offset(560, 300));
+    final previousFocal = const Offset(430, 300);
+    final anchor = controller.toScene(previousFocal);
+    final previousScale = controller.value.getMaxScaleOnAxis();
+
+    await right.moveTo(const Offset(640, 300));
+    await tester.pump();
+    final newFocal = controller.toScene(const Offset(470, 300));
+    expect(controller.value.getMaxScaleOnAxis(), greaterThan(previousScale));
+    expect(newFocal.dx, closeTo(anchor.dx, 0.01));
+    expect(newFocal.dy, closeTo(anchor.dy, 0.01));
+
+    await left.up();
+    await right.up();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets(
     'initial placement and requested resets paint at their final position',
     (tester) async {

@@ -501,6 +501,7 @@ class _ZoomableViewportState extends State<ZoomableViewport> {
     Offset focalPoint,
     double factor, {
     bool useZoomCenterPreference = true,
+    Offset focalDelta = Offset.zero,
   }) {
     if (_viewportSize == null) return;
     final matrix = widget.controller.value;
@@ -508,15 +509,9 @@ class _ZoomableViewportState extends State<ZoomableViewport> {
     final nextScale = _clampScale(oldScale * factor);
     final zoomPoint = useZoomCenterPreference && widget.zoomAroundCenter
         ? _viewportSize!.center(Offset.zero)
-        : focalPoint;
+        : focalPoint - focalDelta;
     final scene = _scenePoint(matrix, zoomPoint);
-    _setMatrix(
-      nextScale,
-      Offset(
-        zoomPoint.dx - scene.dx * nextScale,
-        zoomPoint.dy - scene.dy * nextScale,
-      ),
-    );
+    _setMatrix(nextScale, zoomPoint + focalDelta - scene * nextScale);
   }
 
   void _onScaleStart(ScaleStartDetails details) {
@@ -541,18 +536,12 @@ class _ZoomableViewportState extends State<ZoomableViewport> {
         (_trackpadGesture?.isRotation ?? false)) {
       return;
     }
-    _swipeDelta += details.localFocalPoint - previousFocal;
+    final focalDelta = details.localFocalPoint - previousFocal;
+    _swipeDelta += focalDelta;
     if (details.pointerCount != 1 || (details.scale - 1).abs() > 0.001) {
       _swipeEligible = false;
     }
-    if ((scaleDelta - 1).abs() > 0.000001) {
-      _zoomAt(details.localFocalPoint, scaleDelta);
-    }
-    final current = widget.controller.value.getTranslation();
-    _setMatrix(
-      widget.controller.value.getMaxScaleOnAxis(),
-      Offset(current.x, current.y) + (details.localFocalPoint - previousFocal),
-    );
+    _zoomAt(details.localFocalPoint, scaleDelta, focalDelta: focalDelta);
   }
 
   void _onScaleEnd(ScaleEndDetails details) {
