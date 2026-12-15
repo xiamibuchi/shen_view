@@ -74,7 +74,7 @@ class PrefetchPlanner {
     double? viewportStart,
     double? viewportEnd,
     Set<int> cachedPages = const {},
-    Map<int, int> estimatedBytes = const {},
+    int Function(int index)? estimatePageBytes,
     int? budgetBytes,
     int usedBytes = 0,
     int estimatedPageBytes = 4 * 1024 * 1024,
@@ -120,7 +120,8 @@ class PrefetchPlanner {
     }
     int cost(Iterable<int> pages) => pages.fold(
       0,
-      (sum, index) => sum + math.max(1, estimatedBytes[index] ?? pageCost),
+      (sum, index) =>
+          sum + math.max(1, estimatePageBytes?.call(index) ?? pageCost),
     );
     int committed = cost(protected) + math.max(0, usedBytes);
     final int? limit = budgetBytes == null ? null : math.max(0, budgetBytes);
