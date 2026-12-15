@@ -1647,11 +1647,15 @@ class ViewerController extends ChangeNotifier {
       return;
     }
     final key = readingScopeKey!;
+    final saved = readingStates[key];
+    final samePage = saved?.entryPath == entry.relativePath;
     await readingStates.save(
       key,
       ReadingState.fromJson({
-        ...?readingStates[key]?.toJson(),
+        ...?saved?.toJson(),
         'entryPath': entry.relativePath,
+        if (!samePage) 'pageFraction': null,
+        if (!samePage) 'crossFraction': null,
       }),
     );
   }
