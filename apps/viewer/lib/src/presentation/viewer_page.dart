@@ -769,6 +769,8 @@ class _ViewerPageState extends State<ViewerPage>
   Duration _frameBudget = const Duration(microseconds: 16667);
   Set<String> _admittedComicPages = {};
   List<ImageEntry>? _plannedEntries;
+  List<ImageEntry>? _retainedEntries;
+  Map<String, int> _plannedEntryIndices = const {};
   final Set<String> _landscapeIds = {};
   DecodeRequest? _selectionRequest;
   int _selectionGeneration = 0;
@@ -2209,7 +2211,11 @@ class _ViewerPageState extends State<ViewerPage>
     ), _controller.entries);
     if (!identical(_plannedEntries, _controller.entries)) {
       _pairingAnchorId = null;
-      _plannedEntries = _controller.entries;
+      final entries = _controller.entries;
+      _plannedEntries = entries;
+      _plannedEntryIndices = {
+        for (final (index, entry) in entries.indexed) entry.id: index,
+      };
       _visibleComicPages = {};
       _admittedComicPages = {};
       _comicGeometry = null;
@@ -2248,10 +2254,10 @@ class _ViewerPageState extends State<ViewerPage>
         _metadataFuture!.ignore();
       }
     }
-    if (!_controller.isIndexing) {
-      _resources.retainPaths(
-        _controller.entries.map((entry) => entry.id).toSet(),
-      );
+    if (!_controller.isIndexing &&
+        !identical(_retainedEntries, _controller.entries)) {
+      _retainedEntries = _controller.entries;
+      _resources.retainPaths(_plannedEntryIndices.keys.toSet());
     }
     if (mounted) setState(() {});
     _scheduleNeighborPrecache();
@@ -2316,18 +2322,17 @@ class _ViewerPageState extends State<ViewerPage>
     };
     final cached = _resources.cachedIds;
     final width = _imageCacheWidth() ?? 2048;
-    final estimated = <int, int>{};
-    for (var index = 0; index < entries.length; index++) {
-      final metadata = _resources.cachedMetadata(entries[index]);
-      final w = metadata?.width ?? entries[index].width;
-      final h = metadata?.height ?? entries[index].height;
-      final scale = w != null && h != null && w > 0 && h > 0
-          ? math.min(1.0, width / math.max(w, h))
-          : 1.0;
-      estimated[index] = w != null && h != null && w > 0 && h > 0
-          ? math.max(1, (w * h * scale * scale * 4).round())
-          : width * width * 4;
+    final estimatedPageBytes = width * width * 4;
+    int estimatePageBytes(int index) {
+      final entry = entries[index];
+      final metadata = _resources.cachedMetadata(entry);
+      final w = metadata?.width ?? entry.width;
+      final h = metadata?.height ?? entry.height;
+      if (w == null || h == null || w <= 0 || h <= 0) return estimatedPageBytes;
+      final scale = math.min(1.0, width / math.max(w, h));
+      return math.max(1, (w * h * scale * scale * 4).round());
     }
+
     final plan = _prefetchPlanner.plan(
       totalPages: entries.length,
       visiblePages: visible,
@@ -2340,11 +2345,11 @@ class _ViewerPageState extends State<ViewerPage>
       viewportStart: comic ? _comicViewportStart : null,
       viewportEnd: comic ? _comicViewportEnd : null,
       cachedPages: {
-        for (var i = 0; i < entries.length; i++)
-          if (cached.contains(entries[i].id)) i,
+        for (final id in cached)
+          if (_plannedEntryIndices[id] case final int index) index,
       },
-      estimatedBytes: estimated,
-      estimatedPageBytes: width * width * 4,
+      estimatePageBytes: estimatePageBytes,
+      estimatedPageBytes: estimatedPageBytes,
       budgetBytes:
           math.min(
             _resources.memoryBudgetBytes,
