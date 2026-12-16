@@ -54,6 +54,7 @@ enum ViewerCommand {
   previousSingleImage,
   nextSingleImage,
   toggleAnimation,
+  magnifier,
 }
 
 /// A persisted binding shared by key handling, menus and tooltips.
@@ -390,6 +391,14 @@ class ViewerShortcutBindings {
   }) {
     final custom = overrides[overrideKey(platform, command)];
     if (custom != null) return custom;
+    if (command == ViewerCommand.magnifier &&
+        overrides.entries.any(
+          (entry) =>
+              entry.key.startsWith('${platform.name}.') &&
+              entry.value == _additional[ViewerCommand.magnifier],
+        )) {
+      return unassigned;
+    }
     if (command == ViewerCommand.fullscreen &&
         platform == TargetPlatform.macOS) {
       return _macFullscreen;
@@ -435,6 +444,9 @@ class ViewerShortcutBindings {
   }
 
   static const _additional = <ViewerCommand, ViewerShortcutBinding>{
+    ViewerCommand.magnifier: ViewerShortcutBinding(
+      key: LogicalKeyboardKey.keyM,
+    ),
     ViewerCommand.previousImage: ViewerShortcutBinding(
       key: LogicalKeyboardKey.arrowLeft,
     ),

@@ -115,6 +115,7 @@ import 'theme/app_theme.dart';
 import 'theme/app_tokens.dart';
 import 'viewer_bottom_bar.dart';
 import 'grid_overview.dart';
+import 'image_magnifier.dart';
 import 'recent_open_page.dart';
 
 class ViewerPage extends StatefulWidget {
@@ -470,6 +471,18 @@ class _ViewerPageState extends State<ViewerPage>
   Offset? _readingRestoreAnchor;
   ViewerShortcutBindings get _shortcuts =>
       widget.shortcuts.withOverrides(_session.settings.shortcutOverrides);
+  PhysicalKeyboardKey? _magnifierKey;
+  int _magnification = 2;
+  bool get _magnifierActive =>
+      _magnifierKey != null &&
+      !_gridVisible &&
+      !_colorPicker.active &&
+      !_showingRecentOpen;
+
+  void _hideMagnifier() {
+    if (_magnifierKey != null) setState(() => _magnifierKey = null);
+  }
+
   LogicalKeyboardKey? _navigationShortcutKey;
   final _formatDetector = FormatDetector();
   final _focusNode = FocusNode();
@@ -820,6 +833,7 @@ class _ViewerPageState extends State<ViewerPage>
   @override
   void deactivate() {
     _saveReadingState();
+    _magnifierKey = null;
     _pageActive = false;
     _neighborPrecacheTimer?.cancel();
     _neighborPrecacheTimer = null;
@@ -1216,6 +1230,7 @@ class _ViewerPageState extends State<ViewerPage>
 
   @override
   void onWindowBlur() {
+    _hideMagnifier();
     _navigationHold.stop();
     _cancelActivePointers();
     _setWindowFocused(false);
@@ -1272,6 +1287,7 @@ class _ViewerPageState extends State<ViewerPage>
 
   @override
   void onWindowMinimize() {
+    if (mounted) _hideMagnifier();
     if (mounted) setState(() => _animationSuspended = true);
     _animationPlayback.value?.setSuspended(true);
   }
@@ -4285,6 +4301,7 @@ class _ViewerPageState extends State<ViewerPage>
       case ViewerCommand.nextImage:
       case ViewerCommand.previousSingleImage:
       case ViewerCommand.nextSingleImage:
+      case ViewerCommand.magnifier:
         break; // Handled with press/release tracking in _onKey.
       case ViewerCommand.toggleAnimation:
         if (!_gridVisible && (_animationPlayback.value?.frameCount ?? 0) > 1) {
@@ -4425,6 +4442,10 @@ class _ViewerPageState extends State<ViewerPage>
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     final key = event.logicalKey;
     if (event is KeyUpEvent) {
+      if (event.physicalKey == _magnifierKey) {
+        _hideMagnifier();
+        return KeyEventResult.handled;
+      }
       if (key == _navigationShortcutKey) {
         _navigationShortcutKey = null;
         _navigationHold.stop();
@@ -4472,6 +4493,10 @@ class _ViewerPageState extends State<ViewerPage>
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.escape && event is KeyDownEvent) {
+      if (_magnifierActive) {
+        _hideMagnifier();
+        return KeyEventResult.handled;
+      }
       if (_colorPicker.active) {
         _toggleColorPicker();
         return KeyEventResult.handled;
@@ -4543,6 +4568,31 @@ class _ViewerPageState extends State<ViewerPage>
         return KeyEventResult.handled;
       }
       return KeyEventResult.ignored;
+    }
+    final entry = _controller.currentEntry;
+    if (command == ViewerCommand.magnifier &&
+        _focusNode.hasPrimaryFocus &&
+        _windowFocused &&
+        !_gridVisible &&
+        !_showingRecentOpen &&
+        entry != null &&
+        entry.format != ImageFormat.archive) {
+      if (event is KeyDownEvent) {
+        setState(() => _magnifierKey = event.physicalKey);
+      }
+      return KeyEventResult.handled;
+    }
+    if (_magnifierActive && bare) {
+      final scale = switch (key) {
+        LogicalKeyboardKey.digit2 => 2,
+        LogicalKeyboardKey.digit3 => 3,
+        LogicalKeyboardKey.digit4 => 4,
+        _ => null,
+      };
+      if (scale != null) {
+        if (event is KeyDownEvent) setState(() => _magnification = scale);
+        return KeyEventResult.handled;
+      }
     }
     if (_gridVisible) {
       final result = _gridKey.currentState?.handleKey(event);
@@ -4717,6 +4767,7 @@ class _ViewerPageState extends State<ViewerPage>
         child: HdrOverlayScope(
           suspended:
               _colorPicker.active ||
+              _magnifierActive ||
               _gridVisible ||
               _notifications.isNotEmpty ||
               _contextMenuOpen ||
@@ -4782,6 +4833,7 @@ class _ViewerPageState extends State<ViewerPage>
                     if (hasFocus) {
                       _clearTextInput();
                     } else {
+                      _hideMagnifier();
                       _navigationHold.stop();
                       _stopVerticalScroll();
                     }
@@ -5291,7 +5343,7 @@ class _ViewerPageState extends State<ViewerPage>
     if (entry.format == ImageFormat.archive) {
       return Center(child: Text(_l10n.selectContainer));
     }
-    return HdrViewportBoundary(
+    final canvas = HdrViewportBoundary(
       insets: _floatingToolbar && _showToolbar
           ? const EdgeInsets.only(top: _topBarHeight)
           : EdgeInsets.zero,
@@ -5349,6 +5401,10 @@ class _ViewerPageState extends State<ViewerPage>
               : _buildModeViewport(entry),
         ),
       ),
+    );
+    return ImageMagnifier(
+      magnification: _magnifierActive ? _magnification : null,
+      child: canvas,
     );
   }
 
@@ -7746,7 +7802,9 @@ class _ViewerPageState extends State<ViewerPage>
                           ),
                           if (_gridVisible)
                             Positioned.fill(child: _buildGridOverview()),
-                          if (!_gridVisible && !_colorPicker.active)
+                          if (!_gridVisible &&
+                              !_colorPicker.active &&
+                              !_magnifierActive)
                             ...navigation,
                           if (!_gridVisible &&
                               !_colorPicker.active &&
