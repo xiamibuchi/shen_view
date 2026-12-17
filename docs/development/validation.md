@@ -56,7 +56,7 @@ python3 tool/check/flutter_tests.py --files test/image_resource_service_test.dar
 查看某个 PR 在指定平台会选择的测试：
 
 ~~~sh
-python3 tool/check/affected_ci.py --base origin/release/0.3.0 --head HEAD --platform macos
+python3 tool/check/affected_ci.py --base origin/release/0.4.0 --head HEAD --platform macos
 ~~~
 
 报告默认写入 `artifacts/ci/flutter-<分组>.jsonl` 和对应 `.summary.json`，
