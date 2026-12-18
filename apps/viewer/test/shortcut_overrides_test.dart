@@ -131,6 +131,20 @@ void main() {
     );
   });
 
+  test('an existing M binding takes precedence over the magnifier default', () {
+    const binding = ViewerShortcutBinding(key: LogicalKeyboardKey.keyM);
+    final overrides = ViewerShortcutBindings.readOverrides({
+      'windows.rotate': binding.toJson(),
+    });
+    final bindings = ViewerShortcutBindings.defaults.withOverrides(overrides);
+    expect(bindings.binding(ViewerCommand.rotate, platform: win), binding);
+    expect(
+      bindings.binding(ViewerCommand.magnifier, platform: win).isAssigned,
+      isFalse,
+    );
+    expect(bindings.binding(ViewerCommand.magnifier, platform: mac), binding);
+  });
+
   testWidgets(
     'edits replace old keys and aliases only on the selected platform',
     (tester) async {

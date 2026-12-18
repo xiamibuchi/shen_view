@@ -30,6 +30,7 @@ import 'package:shen_view/src/presentation/theme/app_theme.dart';
 import 'package:shen_view/src/presentation/viewer_bottom_bar.dart';
 import 'package:shen_view/src/presentation/viewer_page.dart';
 import 'package:shen_view/src/presentation/zoomable_viewport.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'support/style_review_fonts.dart';
 
@@ -60,6 +61,84 @@ void main() {
       return null;
     });
   });
+
+  for (final dark in [false, true]) {
+    testWidgets(
+      'holds a local magnifier in a ${dark ? 'dark' : 'light'} window',
+      (tester) async {
+        if (Platform.environment['KEYBOARD_CAPTURE_DIR'] != null) {
+          await loadStyleReviewFonts(tester);
+        }
+        final fixture = bitmap.Image(width: 1200, height: 700);
+        bitmap.fill(fixture, color: bitmap.ColorRgb8(44, 76, 110));
+        for (var x = 0; x < fixture.width; x += 40) {
+          bitmap.fillRect(
+            fixture,
+            x1: x,
+            y1: 0,
+            x2: x + 7,
+            y2: fixture.height - 1,
+            color: bitmap.ColorRgb8(232, 168, 84),
+          );
+        }
+        await _open(
+          tester,
+          dark: dark,
+          width: dark ? 1280 : 640,
+          imageBytes: bitmap.encodePng(fixture),
+        );
+        final canvas = find.byType(ZoomableViewport);
+        final controller = tester.widget<ZoomableViewport>(canvas).controller;
+        final transform = controller.value.clone();
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        final point = tester.getCenter(canvas);
+        await mouse.addPointer(location: point);
+        await tester.pump();
+
+        final lens = find.byType(RawMagnifier);
+        expect(lens, findsNothing);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.keyM);
+        await tester.pump();
+        expect(tester.widget<RawMagnifier>(lens).magnificationScale, 2);
+        expect(tester.getRect(lens).contains(point), isFalse);
+        await _press(tester, LogicalKeyboardKey.digit4);
+        expect(tester.widget<RawMagnifier>(lens).magnificationScale, 4);
+        await _save(tester, 'magnifier-${dark ? 'dark' : 'light'}');
+
+        final edge = tester.getBottomRight(canvas) - const Offset(10, 10);
+        await mouse.moveTo(edge);
+        await tester.pump();
+        final lensRect = tester.getRect(lens);
+        expect(tester.getRect(canvas).contains(lensRect.topLeft), isTrue);
+        expect(tester.getRect(canvas).contains(lensRect.bottomRight), isTrue);
+        expect(
+          lensRect.center + tester.widget<RawMagnifier>(lens).focalPointOffset,
+          edge,
+        );
+        await mouse.moveTo(const Offset(4, 4));
+        await tester.pump();
+        expect(lens, findsNothing);
+        await mouse.moveTo(point);
+        await tester.pump();
+        expect(lens, findsOneWidget);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.keyM);
+        await tester.pump();
+        expect(lens, findsNothing);
+        expect(controller.value, transform);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.keyM);
+        await tester.pump();
+        expect(lens, findsOneWidget);
+        final viewer = tester.state(find.byType(ViewerPage)) as WindowListener;
+        viewer.onWindowBlur();
+        viewer.onWindowFocus();
+        await tester.pump();
+        expect(lens, findsNothing);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.keyM);
+        await mouse.removePointer();
+        await _close(tester);
+      },
+    );
+  }
 
   testWidgets(
     'reading shortcuts change modes, zoom, pages and lock independently',
@@ -559,6 +638,7 @@ Future<void> _close(WidgetTester tester) async {
 Future<void> _open(
   WidgetTester tester, {
   bool animated = false,
+  List<int>? imageBytes,
   bool tall = true,
   bool archive = false,
   bool chapters = false,
@@ -584,14 +664,19 @@ Future<void> _open(
       /* Decoder lease may still be closing. */
     }
   });
-  final bytes = animated
-      ? File('testdata/formats/format_animated.gif').readAsBytesSync()
-      : bitmap.encodePng(
-          bitmap.fill(
-            bitmap.Image(width: tall ? 400 : 1200, height: tall ? 1800 : 700),
-            color: bitmap.ColorRgb8(45, 120, 160),
-          ),
-        );
+  final bytes =
+      imageBytes ??
+      (animated
+          ? File('testdata/formats/format_animated.gif').readAsBytesSync()
+          : bitmap.encodePng(
+              bitmap.fill(
+                bitmap.Image(
+                  width: tall ? 400 : 1200,
+                  height: tall ? 1800 : 700,
+                ),
+                color: bitmap.ColorRgb8(45, 120, 160),
+              ),
+            ));
   final extension = animated ? 'gif' : 'png';
   for (var i = 1; i <= 6; i++) {
     File('${dir.path}/0$i.$extension').writeAsBytesSync(bytes);
