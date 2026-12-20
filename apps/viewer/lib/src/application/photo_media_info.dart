@@ -25,12 +25,14 @@ class PhotoMediaInfo {
     required this.transfer,
     required this.primaries,
     required this.dolbyVision,
+    int? sourcePixelCount,
     this.alphaIndex,
     this.premultipliedAlpha = false,
     this.seekOriginUs = 0,
-  });
+  }) : sourcePixelCount = sourcePixelCount ?? width * height;
   final PhotoMediaLocation location;
   final int width, height, videoIndex;
+  final int sourcePixelCount;
   final int seekOriginUs;
   final int? alphaIndex;
   final bool premultipliedAlpha, dolbyVision;
@@ -221,6 +223,9 @@ class PhotoMediaInfo {
         location: location,
         width: swapped ? height : displayWidth,
         height: swapped ? displayWidth : height,
+        sourcePixelCount:
+            math.max(width, (video['coded_width'] as num?)?.toInt() ?? 0) *
+            math.max(height, (video['coded_height'] as num?)?.toInt() ?? 0),
         videoIndex: videoIndex,
         codec: video['codec_name'].toString(),
         timestampsUs: List.unmodifiable(times),

@@ -11,6 +11,9 @@ import 'package:shen_view/src/application/photo_media_codec.dart';
 import 'package:shen_view/src/application/decode_request.dart';
 import 'package:shen_view/src/application/metadata_service.dart';
 import 'package:shen_view/src/application/codec_process.dart';
+import 'package:shen_view/src/application/image_resource_service.dart';
+import 'package:shen_view/src/domain/image_entry.dart';
+import 'package:shen_view/src/domain/image_format.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -27,6 +30,65 @@ void main() {
     expect(await MediaContainer.inspect('$root/cover.jpg'), isNull);
     expect((await MetadataService().read('$root/cover.jpg')).animation, isNull);
   });
+  test('JPEG motion photo uses MP4 compatible brands', () async {
+    final path = '$root/motion-h264.jpg';
+    final video = (await MediaContainer.inspect(path))!;
+    final bytes = await File(path).readAsBytes();
+    bytes.setRange(video.offset + 8, video.offset + 12, 'iso9'.codeUnits);
+    final directory = await Directory.systemTemp.createTemp('motion-brand-');
+    addTearDown(() => directory.delete(recursive: true));
+    final renamed = File('${directory.path}/compatible.jpg');
+    await renamed.writeAsBytes(bytes);
+    final info = await PhotoMediaInfo.inspect(renamed.path);
+    expect(info?.location.offset, video.offset);
+    expect(info?.codec, 'h264');
+  });
+
+  test(
+    'motion photo can reserve UHD references and releases them on close',
+    () async {
+      final file = File('$root/motion-h264.jpg');
+      final stat = file.statSync();
+      final source = (await PhotoMediaInfo.inspect(file.path))!;
+      final resources = ImageResourceService(
+        metadataService: _UhdMediaMetadata(source),
+      );
+      addTearDown(resources.dispose);
+      final entry = ImageEntry(
+        file: file,
+        format: ImageFormat.jpeg,
+        width: null,
+        height: null,
+        byteLength: stat.size,
+        modifiedAt: stat.modified,
+      );
+      final codec = await resources.animationCodec(
+        entry,
+        targetWidth: 64,
+        request: DecodeRequest(),
+      );
+      try {
+        expect(resources.inflightBytes, greaterThan(128 * 1024 * 1024));
+        final frame = await codec.getNextFrame();
+        expect(frame.image.width, inInclusiveRange(63, 64));
+        frame.image.dispose();
+        await expectLater(
+          resources.animationCodec(
+            entry,
+            targetWidth: 64,
+            request: DecodeRequest(),
+          ),
+          throwsA(isA<ImageResourceUnavailable>()),
+        );
+      } finally {
+        codec.dispose();
+      }
+      for (var i = 0; i < 100 && resources.inflightBytes != 0; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(resources.inflightBytes, 0);
+    },
+  );
   for (final name in [
     'motion-h264.jpg',
     'motion-hevc.jpg',
@@ -180,4 +242,32 @@ void main() {
       await lease.release();
     }
   });
+}
+
+class _UhdMediaMetadata extends MetadataService {
+  _UhdMediaMetadata(this.source);
+
+  final PhotoMediaInfo source;
+
+  @override
+  Future<ImageMetadata> read(String path, {DecodeRequest? request}) async =>
+      ImageMetadata(
+        width: source.width,
+        height: source.height,
+        values: const {},
+        media: PhotoMediaInfo(
+          location: source.location,
+          width: source.width,
+          height: source.height,
+          sourcePixelCount: 3840 * 2160,
+          videoIndex: source.videoIndex,
+          codec: source.codec,
+          timestampsUs: source.timestampsUs,
+          timeline: source.timeline,
+          audioTracks: source.audioTracks,
+          transfer: source.transfer,
+          primaries: source.primaries,
+          dolbyVision: source.dolbyVision,
+        ),
+      );
 }

@@ -288,10 +288,11 @@ class MediaContainer {
       return false;
     }
     await file.setPosition(offset);
-    final data = await file.read(16);
-    final box = _fileBox(data, 0, length);
-    if (box?.type != 'ftyp' || box!.end < 16) return false;
-    return const {
+    final box = _fileBox(await file.read(16), 0, length);
+    if (box == null || box.type != 'ftyp' || box.end < box.header + 8) {
+      return false;
+    }
+    const videoBrands = {
       'isom',
       'iso2',
       'iso4',
@@ -303,7 +304,15 @@ class MediaContainer {
       'avc1',
       'qt  ',
       'MSNV',
-    }.contains(_tag(data, 8));
+    };
+    await file.setPosition(offset + box.header);
+    final brands = await file.read((box.end - box.header).clamp(8, 4096));
+    if (videoBrands.contains(_tag(brands, 0))) return true;
+    // The four bytes after the major brand are the minor version.
+    for (var at = 8; at + 4 <= brands.length; at += 4) {
+      if (videoBrands.contains(_tag(brands, at))) return true;
+    }
+    return false;
   }
 
   static List<PhotoMediaTrack> _tracks(Uint8List moov) {
