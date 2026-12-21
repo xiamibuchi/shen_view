@@ -1,16 +1,16 @@
 {
   "schema": 1,
-  "version": "1.0.1",
+  "version": "1.0.2",
   "platform": "windows-x64",
-  "recipeSha256": "5ccba4f0dc9c1a7b185ce32a4c515bbdf5d512f1085d4567ed7b7afa39d44f7a",
+  "recipeSha256": "dc938dcc22508946aabfaec9494008828bf8f8a62d98e62d19979baa23406ab5",
   "components": {
     "hdr": {
       "asset": "shenview-hdr-sdk-windows-x64.zip",
-      "sha256": "cd56c741cc69c068ee4181bf809b629cfc9731e39a4b035bdf442efdfd500de7"
+      "sha256": null
     },
     "ffmpeg": {
       "asset": "shenview-ffmpeg-sdk-windows-x64.zip",
-      "sha256": "ffbf922400f8edc9a82ec7f15d498360be830a04519717a8cc14ba21ffca4978"
+      "sha256": null
     }
   }
 }

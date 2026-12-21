@@ -11,8 +11,8 @@ for codec_patch in "$script_directory"/patches/*.patch; do
     patch --force -d "$source_root" -p1 < "$codec_patch"
   fi
 done
-export PATH="$root/sysroot/usr/bin:$root/sysroot/mingw64/bin:$compiler_root:$PATH"
-export PKG_CONFIG_LIBDIR="$SHENVIEW_FFMPEG_BUILD_ROOT/sysroot/mingw64/lib/pkgconfig"
+export PATH="$root/sysroot/usr/bin:$root/sysroot/ucrt64/bin:$compiler_root:$PATH"
+export PKG_CONFIG_LIBDIR="$SHENVIEW_FFMPEG_BUILD_ROOT/sysroot/ucrt64/lib/pkgconfig"
 mkdir -p "$root/build"
 cd "$root/build"
 "$source_root/configure" "${ffmpeg_profile[@]}" \

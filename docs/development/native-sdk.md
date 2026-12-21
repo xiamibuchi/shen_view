@@ -11,8 +11,8 @@ Windows x64 使用 `third_party/native-sdk.lock.json` 固定第三方开发 SDK�
 下载保存在 `build/native-sdk/`，后续构建校验并复用。
 
 MSVC 必须不低于 HDR SDK 记录的编译器版本，使用动态 CRT、x64、Release。FFmpeg worker
-仍需要兼容的 x64 MinGW GCC；库通过 DLL 导入库链接，不把生产端编译器的文件哈希作为
-消费端的版本约束。每个 helper 的本地构建身份仍追踪本机工具链。
+需要 x64 MSYS2 UCRT64 GCC；库通过 DLL 导入库链接。消费端与 SDK 使用相同的 UCRT，
+编译器的文件哈希仅用于本地构建身份。每个 helper 的本地构建身份仍追踪本机工具链。
 生产端固定使用 `windows-2022` 的 VS2022，避免托管 runner 的最新编译器补丁提高消费端最低要求；
 重新链接验收与应用构建使用当前默认工具链，验证较新工具链能消费该 SDK。
 
@@ -52,9 +52,10 @@ Windows/Linux 检出方式不同导致失效。自有 helper 源码、普通文�
 4. PR 合入受保护的 `release/*` 或 `main` 后，`Publish dependency SDK` 从该提交构建
    并发布 `native-sdk-v<version>`。SDK 标为预发布，不替换应用 Latest，也不覆盖已有版本。
    写入 GitHub 的权限仅授予发布 job；PR job 没有发布权限。
-5. 通过后续 PR 将发布附件的 SHA256 填入锁文件。该 PR 验证正式下载路径；通过后普通
-   PR 不再启动第三方源码构建 job。发布与补齐锁之间的普通 PR 会因待发布锁而中止，
-   不会反复从源码构建。
+5. 通过后续 PR 将发布附件的 SHA256 填入 SDK 锁文件，并同步更新
+   `third_party/release-sources.lock.json` 中两个 SDK 的对应源码附件 URL、哈希和字节数。
+   该 PR 验证正式下载路径；通过后普通 PR 不再启动第三方源码构建 job。发布与补齐锁
+   之间的普通 PR 会因待发布锁而中止，不会反复从源码构建。
 
 两个 SDK 压缩包只包含开发和运行所需文件；相应 HDR/FFmpeg 源码及构建配方作为独立
 sources 附件发布。libplacebo 的 MSYS2 对应源码包包含原始源码、补丁及 PKGBUILD，
