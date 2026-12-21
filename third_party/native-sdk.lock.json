@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "version": "1.0.2",
+  "version": "1.0.3",
   "platform": "windows-x64",
-  "recipeSha256": "dc938dcc22508946aabfaec9494008828bf8f8a62d98e62d19979baa23406ab5",
+  "recipeSha256": "a40ec4aaf5fbd3d255e802849700e62a65273226e37935c93f7624ab565daf23",
   "components": {
     "hdr": {
       "asset": "shenview-hdr-sdk-windows-x64.zip",
