@@ -9,11 +9,14 @@
 | Flutter / Dart | Flutter 3.47.9 stable / Dart 3.13.7，或更高的兼容稳定版 |
 | Git / Git LFS | 获取源码、测试资料并运行仓库 hooks |
 | CMake | 构建原生组件 |
-| Windows 工具链 | Visual Studio C++ 工具链、Windows SDK、7-Zip、Git Bash、兼容的 x64 MinGW GCC（如 TDM GCC x64） |
+| Windows 工具链 | Visual Studio C++ 工具链、Windows SDK、7-Zip、Git Bash、MSYS2 UCRT64 GCC x64 |
 | macOS 工具链 | Xcode、Clang、make；原生链路需在 Mac 上构建验收 |
 
-将 Flutter、CMake 和 Windows 使用的 MinGW GCC 加入 PATH。SDK 约束以
+将 Flutter、CMake 和 Windows 使用的 UCRT64 GCC 加入 PATH。SDK 约束以
 [pubspec.yaml](../../apps/viewer/pubspec.yaml) 为准，Dart 依赖版本以 `pubspec.lock` 为准。
+
+Windows 使用 MSYS2 UCRT64，安装 `mingw-w64-ucrt-x86_64-gcc`，并将
+`C:\msys64\ucrt64\bin`（实际安装路径下）加入 PATH。
 
 ## 准备仓库
 
@@ -48,7 +51,7 @@ powershell -ExecutionPolicy Bypass -File tool/build/build_hdr_codecs.ps1
 
 Flutter 构建会准备归档、SVG、AVIF 和 FFmpeg 后端，固定依赖会自动下载并校验。
 Windows x64 默认复用[版本化原生 SDK](native-sdk.md)，仅编译自有 helper，仍需 MSVC
-和 MinGW GCC。明确选择第三方源码构建时还需要 Git Bash 和 7-Zip。上面的独立脚本
+和 UCRT64 GCC。明确选择第三方源码构建时还需要 Git Bash 和 7-Zip。上面的独立脚本
 也准备原生测试与探针使用的组件；清理后会重新获取并校验 SDK。
 
 之后在 `apps/viewer/` 中启动开发运行：

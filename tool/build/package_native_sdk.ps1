@@ -55,7 +55,7 @@ if ($Component -eq "hdr") {
   Copy-SdkFile (Join-Path $build "runtime") "runtime"
   Remove-Item -LiteralPath (Join-Path $stage "runtime/viewer_hdr_video.exe"),(Join-Path $stage "runtime/manifest.json") -Force
   Remove-NativeSdkBuildDirectory (Join-Path $stage "runtime/licenses/build-recipe/hdr_video") $stage
-  foreach ($directory in @("install/include","install/lib","sysroot/mingw64/include","sysroot/mingw64/lib")) {
+  foreach ($directory in @("install/include","install/lib","sysroot/ucrt64/include","sysroot/ucrt64/lib")) {
     Copy-SdkFile (Join-Path $build $directory) $directory
   }
   [IO.Directory]::CreateDirectory((Join-Path $stage "install/bin")) | Out-Null
