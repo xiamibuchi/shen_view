@@ -44,7 +44,7 @@ class ThumbnailPrefetchService {
   Timer? _timer;
   bool _disposed = false;
 
-  void setCollection(Object collection) {
+  void setCollection(Object? collection) {
     if (_collection == collection || _disposed) return;
     _collection = collection;
     _request?.cancel();

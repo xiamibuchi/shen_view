@@ -209,9 +209,10 @@ class HdrVideoWorker {
     }
   }
 
-  Future<void> close() async {
-    await _tail;
-    await _stop();
+  Future<void> close() {
+    final closing = _tail.then((_) => _stop());
+    _tail = closing.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return closing;
   }
 
   Future<void> _stop() {

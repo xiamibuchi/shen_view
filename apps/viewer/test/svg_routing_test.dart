@@ -178,6 +178,35 @@ void main() {
     );
     expect(renders, 1);
   });
+
+  test(
+    'clearing resident SVG caches discards in-flight raster results',
+    () async {
+      final pending = Completer<Uint8List>();
+      var renders = 0;
+      final bytes = png(255, 0);
+      final store = SvgResources(
+        rasterize: (_, _, _) =>
+            ++renders == 1 ? pending.future : Future.value(bytes),
+      );
+      addTearDown(store.dispose);
+      final resource = SvgResource(
+        version('resident'),
+        SvgDocument.parse(svg('<rect/>')),
+      );
+      await store.publishSnapshot(resource.version, bytes);
+      final loading = store.raster(resource, 128);
+      store.clear();
+      expect(store.rasterBytes, 0);
+      expect(store.snapshot(resource.version), isNull);
+      pending.complete(bytes);
+      await loading;
+      expect(store.rasterBytes, 0);
+      expect(await store.raster(resource, 128), bytes);
+      expect(renders, 2);
+      expect(store.rasterBytes, bytes.length);
+    },
+  );
   test(
     'late screenshot is rejected and file versions never share snapshots',
     () async {

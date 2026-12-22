@@ -117,6 +117,8 @@ class ArchiveSession {
   Directory? _privateRoot;
   RandomAccessFile? _privateLock;
   _ArchiveHelper? _helper;
+  int _activeReads = 0;
+  bool _suspended = false;
   bool _closed = false;
   int _leases = 0;
   Future<void>? _closing;
@@ -269,7 +271,7 @@ class ArchiveSession {
   Future<void> _ensureHelper(DecodeRequest request) async {
     request.throwIfCancelled();
     if (_closed) throw DecodeCancelled();
-    if (_helper != null && !_helper!.closed) return;
+    if (_helperOpening == null && _helper != null && !_helper!.closed) return;
     // Reopening belongs to the session, not to one speculative consumer.
     final pending = _helperOpening ??= _openHelper(null).then<void>((_) {});
     try {
@@ -286,20 +288,41 @@ class ArchiveSession {
     required DecodeRequest request,
     void Function(Map<String, Object?>)? onEvent,
   }) async {
-    for (var attempt = 0; ; attempt++) {
-      await _ensureHelper(request);
-      try {
-        final readResult = await _helper!.command(
-          command,
-          request: request,
-          onEvent: onEvent,
-        );
-        return readResult;
-      } on DecodeCancelled {
-        // Cancelling a different entry may kill the shared helper. A queued
-        // foreground consumer is still valid and gets one fresh read attempt.
-        if (request.cancelled || _closed || attempt >= 1) rethrow;
+    _activeReads++;
+    try {
+      for (var attempt = 0; ; attempt++) {
+        await _ensureHelper(request);
+        try {
+          return await _helper!.command(
+            command,
+            request: request,
+            onEvent: onEvent,
+          );
+        } on DecodeCancelled {
+          // Cancelling a different entry may kill the shared helper. A queued
+          // foreground consumer is still valid and gets one fresh read attempt.
+          if (request.cancelled || _closed || attempt >= 1) rethrow;
+        }
       }
+    } finally {
+      _activeReads--;
+      _releaseIdleHelper();
+    }
+  }
+
+  /// Retains the archive index and its file leases; the next read reopens the
+  /// native helper. Active extractions finish before its process is released.
+  void setSuspended(bool value) {
+    _suspended = value;
+    _releaseIdleHelper();
+  }
+
+  void _releaseIdleHelper() {
+    if (!_suspended || _closed || _activeReads != 0) return;
+    final helper = _helper;
+    _helper = null;
+    if (helper != null) {
+      unawaited(helper.close().catchError((Object _) {}));
     }
   }
 

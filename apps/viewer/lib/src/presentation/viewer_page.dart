@@ -52,7 +52,7 @@ import '../application/reading_state_store.dart';
 import '../application/recent_open_store.dart';
 import '../application/recent_color_store.dart';
 import '../application/system_resource_service.dart';
-import '../application/svg_resources.dart' show svgVersion;
+import '../application/svg_resources.dart' show SvgResources, svgVersion;
 import '../application/svg_webview_session.dart';
 import '../application/viewer_controller.dart';
 import '../application/viewer_session.dart';
@@ -449,6 +449,7 @@ class _ViewerPageState extends State<ViewerPage>
   ImageEntry? _autoPlaySpreadPeer;
   final _displayedEntries = <String>{};
   final _autoPlayAnimations = <String, AnimationPlaybackController>{};
+  final _hiddenAnimations = <String, AnimationPlaybackSnapshot>{};
   bool _autoPlayAdvancing = false;
   bool _autoPlayOptionsOpen = false;
   AutoPlayStatus _autoPlayLastStatus = AutoPlayStatus.stopped;
@@ -1112,6 +1113,26 @@ class _ViewerPageState extends State<ViewerPage>
       if (!mounted) return;
       if (widget.keepProcessOnClose) {
         Navigator.of(context).popUntil((route) => route.isFirst);
+        _closeContextMenu();
+        _closeTopBarMenu();
+        _closeStatusZoomPanel();
+        _toolbarTimer?.cancel();
+        _cancelSelection();
+        _cancelActivePointers();
+        _comicRestorePosition =
+            _comicPositionController.capture() ?? _comicRestorePosition;
+        _modeRestoreTransform = Matrix4.copy(_transformController.value);
+        _hiddenAnimations
+          ..clear()
+          ..addEntries(
+            _autoPlayAnimations.entries.map(
+              (entry) => MapEntry(entry.key, entry.value.snapshot),
+            ),
+          );
+        _animationPlayback.value?.setSuspended(true);
+        _animationPlayback.value = null;
+        _autoPlayAnimations.clear();
+        _colorPicker.resetImage();
         if (_usesWindowsTray) {
           await DesktopInstancePlatform.setWindowsTrayVisible(
             true,
@@ -1119,9 +1140,30 @@ class _ViewerPageState extends State<ViewerPage>
           );
         }
         await windowManager.hide();
-        _windowHidden = true;
-        _animationPlayback.value?.setSuspended(true);
+        if (!mounted) return;
+        setState(() => _windowHidden = true);
         _setWindowFocused(false);
+        final binding = WidgetsBinding.instance;
+        final detached = binding.endOfFrame;
+        // A hidden native window may no longer receive vsync.
+        binding.scheduleWarmUpFrame();
+        await detached;
+        if (!mounted) return;
+        _resources.releaseForHiddenWindow();
+        _svgWebView.releaseForHiddenWindow();
+        SvgResources.shared.clear();
+        _setArchiveSuspended(true);
+        // SVG posters and other Image providers also own decoded pixels.
+        PaintingBinding.instance.imageCache.clear();
+        PaintingBinding.instance.imageCache.clearLiveImages();
+        _metadataFuture = null;
+        _metadataVersion = null;
+        _gridMetadata = null;
+        _gridMetadataVersion = null;
+        _spreadMetadataSource = null;
+        _spreadMetadataFuture = null;
+        _displayedEntries.clear();
+        _retainedEntries = null;
         await _publishWindowsWindowHidden(true);
         _closingWindow = false;
       } else {
@@ -1233,11 +1275,20 @@ class _ViewerPageState extends State<ViewerPage>
   }
 
   void _setWindowFocused(bool value) {
+    value = value && !_windowHidden;
     _controller.setWindowFocused(value);
     _resources.setActive(value);
     _scheduleNeighborPrecache();
     if (!mounted || _windowFocused == value) return;
     setState(() => _windowFocused = value);
+  }
+
+  void _setArchiveSuspended(bool suspended) {
+    var archive = _controller.archiveContext;
+    while (archive != null) {
+      archive.session?.setSuspended(suspended);
+      archive = archive.parent;
+    }
   }
 
   void _cancelActivePointers() {
@@ -1447,7 +1498,7 @@ class _ViewerPageState extends State<ViewerPage>
     final snapshot = await _systemResources.read(
       diskPath: Directory.systemTemp.path,
     );
-    if (!mounted) return;
+    if (!mounted || _windowHidden) return;
     final previousLevel = _resources.policy.level;
     _resources.policy.updateMemory(
       physicalMemoryBytes: snapshot?.physicalMemoryBytes,
@@ -1488,6 +1539,7 @@ class _ViewerPageState extends State<ViewerPage>
   }
 
   void _recordFrameTimings(List<FrameTiming> timings) {
+    if (_windowHidden) return;
     final previousLevel = _resources.policy.level;
     for (final timing in timings) {
       _resources.recordFrame(
@@ -1512,10 +1564,10 @@ class _ViewerPageState extends State<ViewerPage>
     ImageEntry entry,
     DecodeRequest request,
   ) async {
-    if (!mounted) throw DecodeCancelled();
+    if (!mounted || _windowHidden) throw DecodeCancelled();
     await _resources.metadata(entry, priority: DecodePriority.foreground);
     request.throwIfCancelled();
-    if (!mounted) throw DecodeCancelled();
+    if (!mounted || _windowHidden) throw DecodeCancelled();
     if (entry.format == ImageFormat.svg ||
         _resources.isAnimated(entry) ||
         _resources.inflightBytes > _resources.memoryBudgetBytes ~/ 2) {
@@ -1565,7 +1617,7 @@ class _ViewerPageState extends State<ViewerPage>
     }
   }
 
-  void _receiveLaunch(AppLaunchRequest request) {
+  void _receiveLaunch(AppLaunchRequest request, {ViewerCommand? command}) {
     _externalOpenQueue = _externalOpenQueue
         .then((_) async {
           if (widget.onStartupReady != null) {
@@ -1576,17 +1628,17 @@ class _ViewerPageState extends State<ViewerPage>
           Navigator.of(context).popUntil((route) => route.isFirst);
           if (_windowHidden) await _publishWindowsWindowHidden(false);
           if (await windowManager.isMinimized()) await windowManager.restore();
-          await windowManager.show();
           if (_windowHidden) {
-            _windowHidden = false;
+            setState(() => _windowHidden = false);
+            _resources.resumeFromHiddenWindow();
+            _setArchiveSuspended(false);
+            _onControllerChanged();
             if (_usesWindowsTray) {
               await DesktopInstancePlatform.setWindowsTrayVisible(false);
             }
-            _animationPlayback.value?.setSuspended(
-              _gridVisible || _animationSuspended,
-            );
             _startResourceMonitor();
           }
+          await windowManager.show();
           await windowManager.focus();
           _focusNode.requestFocus();
           for (final path in request.paths) {
@@ -1594,6 +1646,7 @@ class _ViewerPageState extends State<ViewerPage>
             await _saveReadingState();
             await _openPath(path);
           }
+          if (command != null) _executeCommand(command);
         })
         .catchError((Object error) {
           if (mounted) {
@@ -2167,6 +2220,10 @@ class _ViewerPageState extends State<ViewerPage>
   }
 
   void _onControllerChanged() {
+    if (_windowHidden) {
+      _setArchiveSuspended(true);
+      return;
+    }
     final traceEntry = _controller.currentEntry;
     if (traceEntry != null && traceEntry.format != ImageFormat.archive) {
       StartupTrace.selectTarget(traceEntry.id);
@@ -2880,6 +2937,7 @@ class _ViewerPageState extends State<ViewerPage>
 
   void _resetView() {
     if (_restoringReading) return;
+    _hiddenAnimations.clear();
     _readingRestoreAnchor = null;
     _modeRestoreTransform = null;
     _comicRestorePosition = null;
@@ -4133,7 +4191,7 @@ class _ViewerPageState extends State<ViewerPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final resumed = state == AppLifecycleState.resumed;
+    final resumed = state == AppLifecycleState.resumed && !_windowHidden;
     if (!resumed) _cancelActivePointers();
     if (!resumed) _navigationHold.stop();
     if (!resumed) _stopVerticalScroll();
@@ -4622,6 +4680,10 @@ class _ViewerPageState extends State<ViewerPage>
   Widget build(BuildContext context) {
     return MacViewerMenu(
       execute: (command) {
+        if (_windowHidden && command != ViewerCommand.newWindow) {
+          _receiveLaunch(const AppLaunchRequest(), command: command);
+          return;
+        }
         if (command == ViewerCommand.previousImage) {
           _move(-1);
         } else if (command == ViewerCommand.nextImage) {
@@ -4631,14 +4693,16 @@ class _ViewerPageState extends State<ViewerPage>
         }
       },
       binding: _binding,
-      hasImage: _actionEntry != null,
+      hasImage: !_windowHidden && _actionEntry != null,
       hasNavigation:
           _controller.canLoadFolderNavigation || _controller.entries.length > 1,
       settingsOpen: _settingsOpening,
       allowNewWindow:
           _session.settings.instanceMode == InstanceMode.multiProcess,
       share: () => unawaited(_shareCurrent()),
-      child: _buildViewerContents(context),
+      child: _windowHidden
+          ? const SizedBox.shrink()
+          : _buildViewerContents(context),
     );
   }
 
@@ -4923,7 +4987,7 @@ class _ViewerPageState extends State<ViewerPage>
     StartupTrace.imageBuilt(id);
     final version = _metadataVersion;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !_disposing) {
+      if (mounted && !_disposing && !_windowHidden) {
         _displayedEntries.add(id);
         if (_controller.currentEntry?.id == id && _metadataVersion == version) {
           if (_openingInitialContent) _finishInitialContent();
@@ -5877,8 +5941,9 @@ class _ViewerPageState extends State<ViewerPage>
               file: entry.file,
               autoPlay: _session.settings.animationAutoPlay,
               initialPlayback: entry.id == _animationSelectedId
-                  ? _animationPlayback.value?.snapshot
-                  : null,
+                  ? _animationPlayback.value?.snapshot ??
+                        _hiddenAnimations[entry.id]
+                  : _hiddenAnimations[entry.id],
               loopMode: _session.settings.animationLoopMode,
               defaultSpeed: _session.settings.animationSpeed,
               onError: (_) => _markAutoPlayFailed(entry.id),
@@ -5893,9 +5958,11 @@ class _ViewerPageState extends State<ViewerPage>
               onController: (controller) {
                 if (!mounted ||
                     _disposing ||
+                    _windowHidden ||
                     !_autoPlayVisibleIds.contains(entry.id)) {
                   return;
                 }
+                _hiddenAnimations.remove(entry.id);
                 _autoPlayAnimations[entry.id] = controller;
                 if (entry.id ==
                     (_animationSelectedId ?? _controller.currentEntry?.id)) {
