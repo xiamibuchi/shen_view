@@ -8,6 +8,9 @@ function Get-ReleaseSourceTextHash {
 
 function Get-ReleaseSourceAssets {
   param($SourceLock, $Dependencies, $SdkLock)
+  if (-not $SdkLock.components.hdr.sha256 -or -not $SdkLock.components.ffmpeg.sha256) {
+    throw 'Release source delivery requires a published SDK with verified binary and source locks'
+  }
   $ids = @('imagemagick-windows', '7zip', 'hdr-sdk', 'ffmpeg-sdk')
   if ($SourceLock.schema -ne 2 -or $SourceLock.assets.Count -ne $ids.Count) { throw 'Invalid release source lock' }
   foreach ($id in $ids) {

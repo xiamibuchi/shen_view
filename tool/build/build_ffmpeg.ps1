@@ -26,8 +26,8 @@ function Build-HdrWorker {
   if (-not (Test-Path -LiteralPath $compiler)) { throw "缺少 HDR helper 编译器：$compiler" }
   $target = Join-Path $work 'install/bin/viewer_hdr_video.exe'
   $compileArgs = @('-std=c11', '-O2', '-Wall', $workerSource,
-    '-I', (Join-Path $work 'install/include'), '-I', (Join-Path $work 'sysroot/mingw64/include'),
-    '-L', (Join-Path $work 'install/lib'), '-L', (Join-Path $work 'sysroot/mingw64/lib'),
+    '-I', (Join-Path $work 'install/include'), '-I', (Join-Path $work 'sysroot/ucrt64/include'),
+    '-L', (Join-Path $work 'install/lib'), '-L', (Join-Path $work 'sysroot/ucrt64/lib'),
     '-lavformat', '-lavcodec', '-lavutil', '-lplacebo', '-o', $target)
   & $compiler @compileArgs
   if ($LASTEXITCODE -ne 0) { throw 'HDR helper 编译失败' }
@@ -116,7 +116,7 @@ if ($sdk) {
   })
 } else {
 $lookup = @{}
-foreach ($directory in @((Join-Path $work 'install/bin'), (Join-Path $work 'sysroot/mingw64/bin'))) {
+foreach ($directory in @((Join-Path $work 'install/bin'), (Join-Path $work 'sysroot/ucrt64/bin'))) {
   Get-ChildItem -LiteralPath $directory -File | ForEach-Object { $lookup[$_.Name.ToLowerInvariant()] = $_.FullName }
 }
 $pending = [Collections.Generic.Queue[string]]::new()
@@ -143,7 +143,7 @@ $licenses = Join-Path $runtime 'licenses'
 [IO.Directory]::CreateDirectory($licenses) | Out-Null
 Get-ChildItem -LiteralPath $sourceDirectory -Filter 'COPYING*' -File | Copy-Item -Destination $licenses
 Copy-Item -LiteralPath (Join-Path $sourceDirectory 'LICENSE.md') -Destination $licenses
-Copy-Item -LiteralPath (Join-Path $work 'sysroot/mingw64/share/licenses') -Destination (Join-Path $licenses 'dependencies') -Recurse
+Copy-Item -LiteralPath (Join-Path $work 'sysroot/ucrt64/share/licenses') -Destination (Join-Path $licenses 'dependencies') -Recurse
 Copy-Item -LiteralPath $recipe -Destination (Join-Path $licenses 'build-recipe') -Recurse
 $notice = @(
   'ShenView playback-only FFmpeg 9.0.2 (dynamic libraries; no video export encoders).',

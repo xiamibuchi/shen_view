@@ -36,14 +36,14 @@ jobs:
         if: matrix.component == 'ffmpeg'
         id: msys
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
-          install: mingw-w64-x86_64-gcc
+          install: mingw-w64-ucrt-x86_64-gcc
       - name: Set compiler path
         if: matrix.component == 'ffmpeg'
         env:
           MSYS_LOCATION: ${{ steps.msys.outputs.msys2-location }}
-        run: Add-Content $env:GITHUB_PATH (Join-Path $env:MSYS_LOCATION 'mingw64/bin')
+        run: Add-Content $env:GITHUB_PATH (Join-Path $env:MSYS_LOCATION 'ucrt64/bin')
       - name: Build dependencies, package SDK and relink current helper
         id: sdk
         env:
