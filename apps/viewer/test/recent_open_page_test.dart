@@ -22,6 +22,7 @@ import 'package:shen_view/src/application/recent_open_store.dart';
 import 'package:shen_view/src/domain/viewer_settings.dart';
 import 'package:shen_view/src/presentation/components/app_switch.dart';
 import 'package:shen_view/src/presentation/recent_open_page.dart';
+import 'package:shen_view/src/presentation/resource_image.dart';
 import 'package:shen_view/src/presentation/grid_overview.dart';
 import 'package:shen_view/src/presentation/chapter_directory_tree.dart';
 import 'package:shen_view/src/presentation/settings_page.dart';
@@ -59,6 +60,7 @@ void main() {
             'isFullScreen',
             'isMaximized',
             'isAlwaysOnTop',
+            'isMinimized',
           ].contains(call.method)) {
             return false;
           }
@@ -736,6 +738,87 @@ void main() {
     });
     await _wait(tester, () => persisted);
   });
+
+  testWidgets(
+    'resident window releases decoded images and restores them on reopen',
+    (tester) async {
+      final (root, config, _) = await _fixture(tester);
+      final image = await tester.runAsync(
+        () =>
+            File('testdata/formats/format_static.png')
+                .copy(paths.join(root.path, 'resident.png')),
+      );
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const trayChannel = MethodChannel('shenview/window_residency');
+      messenger.setMockMethodCallHandler(trayChannel, (_) async => null);
+      addTearDown(() => messenger.setMockMethodCallHandler(trayChannel, null));
+      await _pump(
+        tester,
+        _host(
+          ViewerPage(
+            initialPath: image!.path,
+            configStore: config,
+            keepProcessOnClose: true,
+            initialSettings: const ViewerSettings(
+              openRecentOnNewWindow: false,
+              showThumbnails: true,
+              showDirectoryPanel: false,
+              watchFolderChanges: false,
+            ),
+          ),
+        ),
+      );
+      final cache = PaintingBinding.instance.imageCache;
+      await _wait(
+        tester,
+        () =>
+            find.byType(ResourceImage).evaluate().isNotEmpty &&
+            cache.currentSizeBytes > 0,
+      );
+      final controller = tester
+          .widget<ViewerBottomBar>(find.byType(ViewerBottomBar))
+          .controller;
+      await _flush(tester, controller);
+      final listener = tester.state(find.byType(ViewerPage)) as WindowListener;
+      for (var cycle = 0; cycle < 2; cycle++) {
+        await tester.runAsync(() async {
+          listener.onWindowClose();
+          listener.onWindowClose();
+        });
+        await _wait(
+          tester,
+          () =>
+              windowCalls.where((call) => call.method == 'hide').length ==
+                  cycle + 1 &&
+              find.byType(ResourceImage).evaluate().isEmpty &&
+              cache.currentSizeBytes == 0 &&
+              cache.liveImageCount == 0,
+        );
+        expect(windowCalls.where((call) => call.method == 'close'), isEmpty);
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          Platform.isWindows ? trayChannel.name : 'shenview/app_instance',
+          const StandardMethodCodec().encodeMethodCall(
+            Platform.isWindows
+                ? const MethodCall('reopen')
+                : const MethodCall('openFiles', <String>[]),
+          ),
+          null,
+        );
+        await _wait(
+          tester,
+          () =>
+              find.byType(ResourceImage).evaluate().isNotEmpty &&
+              cache.currentSizeBytes > 0,
+        );
+        expect(controller.currentEntry?.id, image.path);
+      }
+      await _flush(tester, controller);
+      await _pump(tester, const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
+    },
+    skip: !Platform.isWindows && !Platform.isMacOS,
+  );
 
   testWidgets(
     'close releases native prevent-close even when saving is blocked',

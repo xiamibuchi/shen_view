@@ -48,11 +48,14 @@ class SvgResources extends ChangeNotifier {
   final _rendering = <SvgRasterKey, _SvgRasterTask>{};
   final _snapshots = <SvgVersion, Uint8List>{};
   int _documentBytes = 0, _rasterBytes = 0;
+  int _generation = 0;
   bool _disposed = false;
   int get rasterBytes => _rasterBytes;
 
   Future<SvgResource> read(File file, {SvgVersion? version}) async {
+    final generation = _generation;
     final stat = await file.stat();
+    if (_disposed || generation != _generation) throw DecodeCancelled();
     final key = version != null && version.id != file.path
         ? version
         : (
@@ -70,7 +73,7 @@ class SvgResources extends ChangeNotifier {
         final bytes = await readSvgBytes(file);
         final document = await compute(_parseSvgBytes, bytes);
         final resource = SvgResource(key, document);
-        if (!_disposed) {
+        if (!_disposed && generation == _generation) {
           // A refreshed local file must not keep publishing the old version.
           for (final old
               in _documents.keys
@@ -94,7 +97,7 @@ class SvgResources extends ChangeNotifier {
         }
         return resource;
       } finally {
-        _reading.remove(key);
+        if (generation == _generation) _reading.remove(key);
       }
     });
   }
@@ -176,8 +179,14 @@ class SvgResources extends ChangeNotifier {
     bool Function()? isCurrent,
   }) async {
     if (_disposed || png.length > 32 * 1024 * 1024) return;
+    final generation = _generation;
     final resized = await compute(resizeSvgSnapshot, png);
-    if (_disposed || resized == null || !(isCurrent?.call() ?? true)) return;
+    if (_disposed ||
+        generation != _generation ||
+        resized == null ||
+        !(isCurrent?.call() ?? true)) {
+      return;
+    }
     _rasterBytes -= _snapshots.remove(version)?.length ?? 0;
     if (resized.length > maxRasterBytes) return;
     _snapshots[version] = resized;
@@ -197,16 +206,24 @@ class SvgResources extends ChangeNotifier {
     }
   }
 
-  @override
-  void dispose() {
-    _disposed = true;
+  void clear() {
+    _generation++;
     for (final task in _rendering.values) {
       task.request.cancel();
     }
     _rendering.clear();
+    _reading.clear();
     _documents.clear();
     _rasters.clear();
     _snapshots.clear();
+    _documentBytes = 0;
+    _rasterBytes = 0;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    clear();
     super.dispose();
   }
 }

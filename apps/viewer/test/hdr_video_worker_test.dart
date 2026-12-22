@@ -100,6 +100,27 @@ void main() {
     expect(process.decodeIds, hasLength(1));
   });
 
+  test('close queues behind active decode and before a new decode', () async {
+    final began = Completer<ByteData>();
+    final firstProcess = _Process()..onDecode = (p, h) => began.complete(h);
+    final secondProcess = _Process();
+    var starts = 0;
+    final worker = HdrVideoWorker(
+      startProcess: () async => starts++ == 0 ? firstProcess : secondProcess,
+    );
+    addTearDown(worker.close);
+    final first = decode(worker);
+    final header = await began.future;
+    final closing = worker.close();
+    final reopened = decode(worker);
+    firstProcess.reply(header);
+    expect(await first, Uint8List(16));
+    await closing;
+    expect(await firstProcess.exitCode, 0);
+    expect(await reopened, Uint8List(16));
+    expect(starts, 2);
+  });
+
   for (final fault in ['identity', 'length', 'format', 'truncated']) {
     test('rejects $fault before accepting another worker response', () async {
       final bad = _Process()

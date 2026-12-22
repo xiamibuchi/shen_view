@@ -118,6 +118,13 @@ class SvgWebViewSession extends ChangeNotifier {
     }
   }
 
+  void releaseForHiddenWindow() {
+    _owner = null;
+    _idle?.cancel();
+    _tail = Future.value();
+    unawaited(_destroy());
+  }
+
   @override
   void dispose() {
     _disposed = true;

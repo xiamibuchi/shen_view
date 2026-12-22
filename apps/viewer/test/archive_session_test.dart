@@ -82,6 +82,26 @@ void main() {
         expect(session.entries, isEmpty);
         expect((await service.cacheStats()).files, 0);
       });
+      test(
+        'resident archive reopens its helper and preserves entry leases',
+        () async {
+          final session = await service.open(
+            zip([
+              ('001.png', [1, 2, 3]),
+              ('002.png', [4, 5, 6]),
+            ]),
+          );
+          addTearDown(session.close);
+          final first = await session.acquireFile(session.entries.first);
+          addTearDown(first.release);
+          session.setSuspended(true);
+          session.setSuspended(false);
+          final next = await session.acquireFile(session.entries.last);
+          addTearDown(next.release);
+          expect(await first.file.readAsBytes(), [1, 2, 3]);
+          expect(await next.file.readAsBytes(), [4, 5, 6]);
+        },
+      );
       test('classifies a truncated ZIP as corrupt', () async {
         final source = File(paths.join(directory.path, 'broken.cbz'))
           ..writeAsBytesSync([0x50, 0x4B, 0x03, 0x04, 1, 2, 3, 4]);

@@ -88,6 +88,7 @@ class ImageResourceService {
   final _rawPreviewRejected = <ImageResourceKey>{};
   final _entries = <String, ImageEntry>{};
   bool _disposed = false;
+  bool _suspended = false;
   bool _foregroundPending = false;
 
   void setForegroundPending(bool pending) {
@@ -331,7 +332,7 @@ class ImageResourceService {
   void refreshPolicy() => _syncPolicy();
 
   void setActive(bool active) {
-    policy.setActive(active);
+    policy.setActive(active && !_suspended);
     _syncPolicy();
     if (active) _signalRecovery();
   }
@@ -344,6 +345,37 @@ class ImageResourceService {
     _trimThumbnails(pressure: true);
     _evictOutside(_protectedIds);
     _metadata.removeWhere((key, _) => !_protectedIds.contains(key.path));
+  }
+
+  /// Called after the image surfaces have detached from their streams.
+  void releaseForHiddenWindow() {
+    _suspended = true;
+    setActive(false);
+    thumbnails.setCollection(null);
+    _thumbnailCollection = null;
+    _thumbnailEntries = null;
+    _thumbnailCollectionIds.clear();
+    for (final request in _requests.keys.toList()) {
+      request.cancel();
+    }
+    for (final key in _prefetches.keys.toList()) {
+      _cancelPrefetch(key);
+    }
+    _hdrFrames.retainPaths({});
+    unawaited(HdrVideoWorker.shared.close().catchError((Object _) {}));
+    for (final key in {..._imageKeys, ..._thumbnailKeys}) {
+      PaintingBinding.instance.imageCache.evict(key);
+    }
+    _imageKeys.clear();
+    _thumbnailKeys.clear();
+    _thumbnailLru.clear();
+    _protectedIds = {};
+    _retainedIds = null;
+  }
+
+  void resumeFromHiddenWindow() {
+    _suspended = false;
+    setActive(true);
   }
 
   void recordFrame({required Duration elapsed, required Duration frameBudget}) {
@@ -539,6 +571,7 @@ class ImageResourceService {
     DecodeRequest request,
     Future<bool> Function() operation,
   ) async {
+    if (_suspended) throw DecodeCancelled();
     _syncPolicy();
     final metadata = cachedMetadata(entry);
     final pixels = math.min(
@@ -576,6 +609,7 @@ class ImageResourceService {
     DecodeRequest request, {
     HdrInputMetadata? metadata,
   }) {
+    if (_suspended) return Future.error(DecodeCancelled());
     _syncPolicy();
     return _hdrFrames.load(version(entry), request, (worker) async {
       final lease = await entry.acquireFile(request: worker);
@@ -616,6 +650,7 @@ class ImageResourceService {
     DecodePriority priority = DecodePriority.metadata,
   }) {
     if (_disposed ||
+        _suspended ||
         (policy.level == PrefetchLevel.onDemand &&
             !_protectedIds.contains(entry.id) &&
             priority.index >= DecodePriority.adjacent.index)) {
@@ -888,6 +923,7 @@ class ImageResourceService {
     int? targetHeight,
     required DecodeRequest request,
   }) async {
+    if (_suspended) throw DecodeCancelled();
     _syncPolicy();
     if (entry.format == ImageFormat.apng ||
         entry.format == ImageFormat.avif ||
@@ -992,6 +1028,7 @@ class ImageResourceService {
     ImageDecoderCallback decode,
     double distance,
   ) async {
+    if (_disposed || _suspended) throw DecodeCancelled();
     _syncPolicy();
     final previousFailure = _failures[key];
     final speculative = priority.index >= DecodePriority.adjacent.index;
@@ -1214,6 +1251,7 @@ class ImageResourceService {
       }
       rethrow;
     } catch (error) {
+      request.throwIfCancelled();
       if (error is! ImageResourceUnavailable &&
           error is! DecodeBudgetExceeded) {
         _failures[key] = (
