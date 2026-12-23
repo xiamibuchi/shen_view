@@ -3294,6 +3294,11 @@ class _SettingsPageState extends State<SettingsPage> {
           ViewerCommand.actualSize,
         ),
         command('自动适应', 'Auto fit', ViewerCommand.autoFit),
+        command(
+          '按住显示局部放大镜（2 / 3 / 4 切换倍率）',
+          'Hold for magnifier (2 / 3 / 4 changes magnification)',
+          ViewerCommand.magnifier,
+        ),
         command('适应宽度', 'Fit width', ViewerCommand.fitWidth),
         command('适应高度', 'Fit height', ViewerCommand.fitHeight),
         command('锁定或解锁缩放比例', 'Lock or unlock zoom', ViewerCommand.lockZoom),
