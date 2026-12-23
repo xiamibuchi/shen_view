@@ -42,6 +42,8 @@ class PhotoMediaCodec
   Process? _process;
   MediaByteReader? _output;
   Future<void> _stopped = Future.value();
+  Future<void>? _starting;
+  Future<void>? _closing;
   bool _disposed = false;
   int _next = 0;
   String _errors = '';
@@ -227,7 +229,14 @@ class PhotoMediaCodec
   }
 
   Future<ui.FrameInfo> _frame(int index) async {
-    if (_process == null || index != _next) await _start(index);
+    if (_process == null || index != _next) {
+      final starting = _starting = _start(index);
+      try {
+        await starting;
+      } finally {
+        _starting = null;
+      }
+    }
     final Uint8List pixels;
     try {
       pixels = await _output!.bytes(width * height * 4);
@@ -271,16 +280,30 @@ class PhotoMediaCodec
   }
 
   @override
-  void dispose() {
-    if (_disposed) return;
+  void dispose() => unawaited(close());
+
+  Future<void> close() {
+    if (_closing case final closing?) return closing;
     _disposed = true;
     _request?.removeCancelListener(dispose);
-    unawaited(() async {
-      await audio.dispose();
-      await _stop();
-      await _lease.release();
-      await _releaseFile?.call();
-    }());
+    return _closing = _close();
+  }
+
+  Future<void> _close() async {
+    final starting = _starting;
+    try {
+      await Future.wait([
+        audio.dispose(),
+        _stop(),
+        if (starting != null) starting.catchError((Object _) {}),
+      ]);
+    } finally {
+      try {
+        await _lease.release();
+      } finally {
+        await _releaseFile?.call();
+      }
+    }
   }
 }
 

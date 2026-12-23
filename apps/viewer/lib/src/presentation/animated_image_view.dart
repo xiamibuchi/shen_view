@@ -27,6 +27,7 @@ class AnimatedImageView extends StatefulWidget {
     this.onController,
     this.initialPlayback,
     this.onError,
+    this.stillFallback,
   });
   final File file;
   final ImageEntry entry;
@@ -44,6 +45,7 @@ class AnimatedImageView extends StatefulWidget {
   final ValueChanged<AnimationPlaybackController>? onController;
   final AnimationPlaybackSnapshot? initialPlayback;
   final ValueChanged<Object>? onError;
+  final WidgetBuilder? stillFallback;
   @override
   State<AnimatedImageView> createState() => _AnimatedImageViewState();
 }
@@ -154,8 +156,7 @@ class _AnimatedImageViewState extends State<AnimatedImageView> {
       if (mounted && generation == _generation) setState(() {});
     } on Object catch (error) {
       if (mounted && generation == _generation) {
-        setState(() => _failed = true);
-        widget.onError?.call(error);
+        setState(() => _reportFailure(error));
       }
     }
   }
@@ -163,8 +164,15 @@ class _AnimatedImageViewState extends State<AnimatedImageView> {
   void _changed() {
     if (!mounted) return;
     final controller = _controller!;
+    if (controller.error case final error?) _reportFailure(error);
     widget.onFrameInfo?.call(controller.frame, controller.frameCount);
     setState(() {});
+  }
+
+  void _reportFailure(Object error) {
+    if (_failed) return;
+    _failed = true;
+    widget.onError?.call(error);
   }
 
   @override
@@ -181,6 +189,7 @@ class _AnimatedImageViewState extends State<AnimatedImageView> {
     final controller = _controller;
     final image = controller?.image;
     if ((_failed || controller?.error != null) && image == null) {
+      if (widget.stillFallback case final fallback?) return fallback(context);
       return Center(
         child: Text(AppLocalizations.of(context)!.cannotDecodeAnimatedImage),
       );

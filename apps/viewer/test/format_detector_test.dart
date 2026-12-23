@@ -47,10 +47,11 @@ void main() {
         0x0A,
         0x1A,
         0x0A,
-        0x61,
-        0x63,
-        0x54,
-        0x4C,
+        0, 0, 0, 8,
+        ...'acTL'.codeUnits,
+        0, 0, 0, 2, // frame count
+        0, 0, 0, 0, // loop count
+        0, 0, 0, 0, // CRC
       ]);
 
     final jpeg = File('${directory.path}/wrong.bin')

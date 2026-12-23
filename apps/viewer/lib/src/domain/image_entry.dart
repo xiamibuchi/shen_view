@@ -79,6 +79,17 @@ class ImageEntry {
     height,
     relativeFolder,
   );
+  ImageEntry withFormat(ImageFormat format) => ImageEntry._(
+    _file,
+    source,
+    format,
+    byteLength,
+    modifiedAt,
+    width,
+    height,
+    relativeFolder,
+  );
+
   final ImageFormat format;
   final int? width;
   final int? height;

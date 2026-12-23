@@ -3,14 +3,16 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../application/decode_scheduler.dart';
 import '../application/image_resource_service.dart';
 import '../domain/image_entry.dart';
+import '../domain/image_resource_key.dart';
 import 'resource_image.dart';
 
-/// Requests RAW detail at the actual draw size, including desktop DPI and zoom.
+/// Requests image detail at the actual draw size, including desktop DPI and zoom.
 /// Keep the existing frame during refinement and coalesce continuous gestures.
-class RawResourceImage extends StatefulWidget {
-  const RawResourceImage({
+class ZoomResourceImage extends StatefulWidget {
+  const ZoomResourceImage({
     required this.resources,
     required this.entry,
     required this.transform,
@@ -19,6 +21,8 @@ class RawResourceImage extends StatefulWidget {
     required this.errorBuilder,
     this.frameBuilder,
     this.fullResolution = false,
+    this.region,
+    this.priority = DecodePriority.foreground,
     super.key,
   });
   final ImageResourceService resources;
@@ -29,15 +33,16 @@ class RawResourceImage extends StatefulWidget {
   final ImageErrorWidgetBuilder errorBuilder;
   final ImageFrameBuilder? frameBuilder;
   final bool fullResolution;
+  final ImageRegion? region;
+  final DecodePriority priority;
 
   @override
-  State<RawResourceImage> createState() => _RawResourceImageState();
+  State<ZoomResourceImage> createState() => _ZoomResourceImageState();
 }
 
-class _RawResourceImageState extends State<RawResourceImage> {
+class _ZoomResourceImageState extends State<ZoomResourceImage> {
   Timer? _timer;
   Size? _requested;
-  Size? _pending;
 
   @override
   void dispose() {
@@ -65,22 +70,31 @@ class _RawResourceImageState extends State<RawResourceImage> {
                 math.min(source.width, drawn.width * scale).ceilToDouble(),
                 math.min(source.height, drawn.height * scale).ceilToDouble(),
               );
-        if (_requested == null) {
+        if (_requested == null || widget.fullResolution) {
+          _timer?.cancel();
+          _timer = null;
           _requested = wanted;
         } else if (wanted != null &&
-            (wanted.width > _requested!.width + 1 ||
-                wanted.height > _requested!.height + 1)) {
-          _pending = wanted;
-          // Do not restart the timer on every frame: a long gesture still
-          // makes periodic progress instead of waiting indefinitely.
+            (wanted.width > _requested!.width ||
+                wanted.height > _requested!.height)) {
+          // Schedule a rebuild with the latest layout and transform, which
+          // may have changed between the last frame and the timer firing.
           _timer ??= Timer(const Duration(milliseconds: 160), () {
-            _timer = null;
-            if (mounted) setState(() => _requested = _pending);
+            if (mounted) setState(() {});
           });
+          if (!_timer!.isActive) {
+            _timer = null;
+            _requested = wanted;
+          }
+        } else {
+          _timer?.cancel();
+          _timer = null;
         }
         return ResourceImage(
           resources: widget.resources,
           entry: widget.entry,
+          region: widget.region,
+          priority: widget.priority,
           fit: widget.fit,
           targetWidth: _requested?.width.toInt(),
           targetHeight: _requested?.height.toInt(),

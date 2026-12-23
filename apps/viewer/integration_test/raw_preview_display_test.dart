@@ -10,7 +10,7 @@ import 'package:shen_view/main.dart';
 import 'package:shen_view/src/application/app_config_store.dart';
 import 'package:shen_view/src/application/locale_controller.dart';
 import 'package:shen_view/src/domain/viewer_settings.dart';
-import 'package:shen_view/src/presentation/raw_resource_image.dart';
+import 'package:shen_view/src/presentation/zoom_resource_image.dart';
 import 'package:shen_view/src/presentation/zoomable_viewport.dart';
 
 import 'raw_display_test.dart' as exposure;
@@ -84,8 +84,8 @@ void main() {
         final initial = await waitForImage();
         expect(initial.width / initial.height, closeTo(1.5, .03));
         await capture('fit');
-        final raw = tester.widget<RawResourceImage>(
-          find.byType(RawResourceImage),
+        final raw = tester.widget<ZoomResourceImage>(
+          find.byType(ZoomResourceImage),
         );
         raw.transform.value = Matrix4.diagonal3Values(3, 3, 1);
         final refined = await waitForImage(minimumWidth: 2200);

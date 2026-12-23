@@ -13,12 +13,14 @@ import 'decode_scheduler.dart';
 import 'apng_codec.dart';
 import 'avif_codec.dart';
 import 'photo_media_codec.dart';
+import 'photo_media_info.dart';
 import 'media_container.dart';
 import 'indexed_animation_codec.dart';
 import 'decoder_registry.dart';
 import 'metadata_service.dart';
 import 'ico_file.dart';
 import 'native_decoder.dart';
+import 'png_region_decoder.dart';
 import 'hdr_decoder.dart';
 import 'hdr_input_metadata.dart';
 import 'hdr_frame.dart';
@@ -71,8 +73,10 @@ class ImageResourceService {
   final DecodeScheduler _scheduler;
   final AdaptivePrefetchPolicy policy;
   final _inflightBudget = ResourceBudget(limitBytes: 32 * 1024 * 1024);
+  final _motionPhotoBudget = ResourceBudget(limitBytes: 0);
   final _requestPriorities = <DecodeRequest, DecodePriority>{};
   final _codecRequests = <ImageResourceKey, DecodeRequest>{};
+  final _visibleRegions = <ImageResourceKey, int>{};
   final _prefetches = <ImageResourceKey, _PrefetchHandle>{};
   Set<String> _protectedIds = {};
   Set<String>? _retainedIds;
@@ -98,6 +102,22 @@ class ImageResourceService {
   }
 
   final recovery = ValueNotifier<int>(0);
+
+  void retainRegion(ImageResourceKey key) {
+    _visibleRegions.update(key, (count) => count + 1, ifAbsent: () => 1);
+  }
+
+  void releaseRegion(ImageResourceKey key) {
+    final count = _visibleRegions[key];
+    if (count == null) return;
+    if (count > 1) {
+      _visibleRegions[key] = count - 1;
+      return;
+    }
+    _visibleRegions.remove(key);
+    _codecRequests[key]?.cancel();
+  }
+
   final _visibleThumbnails = <String, int>{};
   bool _recoveryScheduled = false;
   ThumbnailPrefetchMode _thumbnailMode = ThumbnailPrefetchMode.automatic;
@@ -251,7 +271,21 @@ class ImageResourceService {
     policy.memoryBudgetBytes,
     _memoryBudgetOverride ?? policy.memoryBudgetBytes,
   );
-  int get inflightBytes => _inflightBudget.usedBytes;
+  int get inflightBytes =>
+      _inflightBudget.usedBytes + _motionPhotoBudget.usedBytes;
+
+  int get fullImagePixelBudget =>
+      math.min(maxDecodedPixels, memoryBudgetBytes ~/ 2 ~/ 12);
+
+  int get detailTileSize {
+    final pixels = math.max(1, (memoryBudgetBytes ~/ 4 - 1024 * 1024) ~/ 24);
+    var side = 2048;
+    while (side > 256 && side * side > pixels) {
+      side ~/= 2;
+    }
+    return side;
+  }
+
   Set<String> get cachedIds => _imageKeys
       .where((key) => PaintingBinding.instance.imageCache.containsKey(key))
       .map((key) => key.version.path)
@@ -373,6 +407,13 @@ class ImageResourceService {
     final previousBudget = _inflightBudget.limitBytes;
     _inflightBudget.limitBytes = memoryBudgetBytes ~/ 2;
     if (_inflightBudget.limitBytes > previousBudget) _signalRecovery();
+    final motionPhotoLimit = policy.motionPhotoBudgetBytes;
+    _motionPhotoBudget.limitBytes = math.min(
+      motionPhotoLimit,
+      _memoryBudgetOverride == null
+          ? motionPhotoLimit
+          : _memoryBudgetOverride! ~/ 2,
+    );
     thumbnails.configure(
       _thumbnailMode,
       _foregroundPending ? PrefetchLevel.onDemand : policy.resourceLevel,
@@ -895,11 +936,13 @@ class ImageResourceService {
       await metadata(entry, priority: DecodePriority.foreground);
       request.throwIfCancelled();
     }
+    entry = _resolveFormat(entry);
     final key = ImageResourceKey(
       version: version(entry),
       targetWidth: targetWidth,
       targetHeight: targetHeight,
     );
+    final media = _metadata[key.version]?.media;
     _requests[request] = entry.id;
     _requestPriorities[request] = DecodePriority.foreground;
     try {
@@ -911,6 +954,7 @@ class ImageResourceService {
             key,
             request,
             animated: true,
+            photoMedia: media,
           );
           var transferred = false;
           try {
@@ -918,7 +962,6 @@ class ImageResourceService {
             var leaseTransferred = false;
             try {
               request.throwIfCancelled();
-              final media = cachedMetadata(entry)?.media;
               if (media == null &&
                   await lease.file.length() > maxEncodedBytes) {
                 throw StateError('动图超过文件读取预算。');
@@ -976,7 +1019,9 @@ class ImageResourceService {
           }
         },
         request: request,
-        canStart: () => _decodeReady(key),
+        canStart: media?.location.kind == PhotoMediaKind.motionPhoto
+            ? null
+            : () => _decodeReady(key),
         onDiscard: (codec) => codec.dispose(),
       );
     } finally {
@@ -1051,8 +1096,9 @@ class ImageResourceService {
       return await _scheduler.schedule(
         () async {
           request.throwIfCancelled();
-          final entry = _entries[key.version.path];
-          if (entry == null) throw DecodeCancelled();
+          final indexedEntry = _entries[key.version.path];
+          if (indexedEntry == null) throw DecodeCancelled();
+          final entry = _resolveFormat(indexedEntry);
           var rawDevelopment = _requiresRawDevelopment(entry, key);
           var prepared = await _reserveDecode(
             entry,
@@ -1245,6 +1291,15 @@ class ImageResourceService {
     return decodeRouteFor(entry.format, hasRegion: key.region != null);
   }
 
+  int? _jpegCoverLength(ImageEntry entry, ImageResourceKey key) {
+    final location = _metadata[key.version]?.media?.location;
+    return entry.format == ImageFormat.jpeg &&
+            location?.kind == PhotoMediaKind.motionPhoto &&
+            location!.offset > 0
+        ? location.offset
+        : null;
+  }
+
   bool _decodeReady(ImageResourceKey key) {
     final active = _codecRequests[key];
     if (_foregroundPending &&
@@ -1252,21 +1307,30 @@ class ImageResourceService {
         active.priority.index > DecodePriority.visible.index) {
       return false;
     }
-    final entry = _entries[key.version.path];
-    if (entry == null) return true;
+    final indexedEntry = _entries[key.version.path];
+    if (indexedEntry == null) return true;
+    final entry = _resolveFormat(indexedEntry);
     final encoded =
         _decodeRoute(entry, key) == ImageDecodeRoute.flutter &&
             !_preferPlatform(entry, key, _codecRequests[key])
-        ? math.max(0, entry.byteLength)
+        ? (_jpegCoverLength(entry, key) ?? math.max(0, entry.byteLength))
         : _nativeOverhead(
             entry,
             rawDevelopment: _requiresRawDevelopment(entry, key),
           );
-    final minimum =
-        encoded +
-        math.min(256, key.targetWidth ?? entry.width ?? 256) *
-            math.min(256, key.targetHeight ?? entry.height ?? 256) *
-            12;
+    final region = key.region;
+    final minimum = region != null
+        ? math.min(
+            _inflightBudget.limitBytes,
+            encoded +
+                (key.targetWidth ?? region.width) *
+                    (key.targetHeight ?? region.height) *
+                    _decodePixelCost(entry, key),
+          )
+        : encoded +
+              math.min(256, key.targetWidth ?? entry.width ?? 256) *
+                  math.min(256, key.targetHeight ?? entry.height ?? 256) *
+                  12;
     // Permanent budget rejection must run to report the classified failure.
     final request = _codecRequests[key];
     final auxiliary =
@@ -1285,6 +1349,23 @@ class ImageResourceService {
           _rawPreviewRejected.contains(key) ||
           _metadata[key.version]?.values['rawPreviewBytes'] == '0');
 
+  bool _usePngRegion(ImageEntry entry, ImageResourceKey key) {
+    if (key.region == null || entry.format != ImageFormat.png) return false;
+    final metadata = _metadata[key.version];
+    final width = metadata?.width ?? entry.width ?? 0;
+    final height = metadata?.height ?? entry.height ?? 0;
+    return (metadata == null || metadata.orientation == 1 && !metadata.isHdr) &&
+        width * height > fullImagePixelBudget;
+  }
+
+  int _decodePixelCost(ImageEntry entry, ImageResourceKey key) =>
+      _usePngRegion(entry, key)
+      ? 24
+      : Platform.isMacOS &&
+            (entry.format == ImageFormat.hdr || entry.format == ImageFormat.exr)
+      ? 48
+      : 12;
+
   // Large encoded inputs would consume the foreground reserve even for tiny
   // previews. Native backends receive a path and return bounded output instead.
   bool _preferPlatform(
@@ -1300,7 +1381,8 @@ class ImageResourceService {
     final minimumPixels =
         math.min(256, key.targetWidth ?? entry.width ?? 256) *
         math.min(256, key.targetHeight ?? entry.height ?? 256);
-    return entry.byteLength + minimumPixels * 12 >
+    return (_jpegCoverLength(entry, key) ?? entry.byteLength) +
+            minimumPixels * 12 >
         _inflightBudget.limitBytes ~/ 2;
   }
 
@@ -1334,8 +1416,22 @@ class ImageResourceService {
       ? 16 * 1024 * 1024
       : 256 * 1024;
 
+  // Folder and archive indexes use the extension as a cheap initial hint.
+  // A JPG may contain a different animated image format.
+  ImageEntry _resolveFormat(ImageEntry entry) {
+    if (entry.format != ImageFormat.jpeg) return entry;
+    final detected = cachedMetadata(entry)?.detectedFormat;
+    return switch (detected) {
+      ImageFormat.gif ||
+      ImageFormat.webp ||
+      ImageFormat.apng ||
+      ImageFormat.avif => entry.withFormat(detected!),
+      _ => entry,
+    };
+  }
+
   bool isAnimated(ImageEntry entry) =>
-      entry.isAnimated ||
+      _resolveFormat(entry).isAnimated ||
       (cachedMetadata(entry)?.animation?.frameCount ?? 0) > 1;
 
   Future<ui.Codec> _openStaticCodec(
@@ -1376,9 +1472,42 @@ class ImageResourceService {
       );
     }
     final route = _decodeRoute(entry, key);
+    Future<ui.Codec> pngRegion() async {
+      final bytes = await readPngRegion(
+        path,
+        key.region!,
+        key.targetWidth!,
+        key.targetHeight!,
+        request,
+      );
+      request.throwIfCancelled();
+      return _codecFromBuffer(
+        await ui.ImmutableBuffer.fromUint8List(bytes),
+        key,
+        request,
+        decode: decode,
+      );
+    }
+
     Future<ui.Codec> flutter() async {
-      if (await File(path).length() > maxEncodedBytes) {
+      final coverLength = _jpegCoverLength(entry, key);
+      if ((coverLength ?? await File(path).length()) > maxEncodedBytes) {
         throw DecodeBudgetExceeded('图片文件超过读取预算，请使用长图模式或较小的图片。');
+      }
+      if (coverLength != null) {
+        final file = await File(path).open();
+        try {
+          final bytes = await file.read(coverLength);
+          request.throwIfCancelled();
+          return await _codecFromBuffer(
+            await ui.ImmutableBuffer.fromUint8List(bytes),
+            key,
+            request,
+            decode: decode,
+          );
+        } finally {
+          await file.close();
+        }
       }
       return _codecFromBuffer(
         await ui.ImmutableBuffer.fromFilePath(path),
@@ -1388,7 +1517,8 @@ class ImageResourceService {
       );
     }
 
-    Future<ui.Codec?> platform() async {
+    var reducedRegion = false;
+    Future<ui.Codec?> platform({bool allowReduced = false}) async {
       final native = await _decoder.decodePlatform(
         path,
         targetWidth: key.targetWidth,
@@ -1401,6 +1531,16 @@ class ImageResourceService {
         request: request,
       );
       request.throwIfCancelled();
+      // Image I/O may downsample the entire source before cropping a tile.
+      // Try crop-before-resize decoding when that loses requested detail.
+      if (!allowReduced &&
+          key.region != null &&
+          native != null &&
+          (native.width + 1 < key.targetWidth! ||
+              native.height + 1 < key.targetHeight!)) {
+        reducedRegion = true;
+        return null;
+      }
       return native?.toCodec(request: request);
     }
 
@@ -1488,7 +1628,8 @@ class ImageResourceService {
       return primed;
     }
 
-    final animated = isAnimated(entry);
+    final animated =
+        isAnimated(entry) && media?.location.kind != PhotoMediaKind.motionPhoto;
     final usePlatform =
         !RawDeveloper.candidate(path) &&
         !(Platform.isWindows &&
@@ -1507,6 +1648,7 @@ class ImageResourceService {
             DecodeBackend('RAW 内嵌预览', rawPreview),
           if (route == ImageDecodeRoute.flutter && !preferPlatform)
             DecodeBackend('Flutter', flutter),
+          if (_usePngRegion(entry, key)) DecodeBackend('PNG 区域解码', pngRegion),
           if ((!animated || thumbnail) &&
               route != ImageDecodeRoute.imageMagick &&
               usePlatform)
@@ -1524,6 +1666,11 @@ class ImageResourceService {
             ),
           if ((!animated || thumbnail) || route != ImageDecodeRoute.flutter)
             DecodeBackend('兼容解码', compatible),
+          if (key.region != null)
+            DecodeBackend(
+              '平台区域预览',
+              () async => reducedRegion ? platform(allowReduced: true) : null,
+            ),
         ],
         request: request,
         speculative: speculative,
@@ -1553,9 +1700,11 @@ class ImageResourceService {
     DecodeRequest request, {
     bool animated = false,
     bool rawDevelopment = false,
+    PhotoMediaInfo? photoMedia,
   }) async {
     request.throwIfCancelled();
-    final fileBytes = math.max(0, entry.byteLength);
+    final fileBytes =
+        _jpegCoverLength(entry, key) ?? math.max(0, entry.byteLength);
     final route = _decodeRoute(entry, key);
     // Flutter receives the complete encoded buffer. Native routes receive a
     // file path, then return a resized pixel buffer or PNG: charging the whole
@@ -1563,13 +1712,13 @@ class ImageResourceService {
     // Their output/conversion buffers are charged in the pixel cost below.
     final apng = animated && entry.format == ImageFormat.apng;
     final avif = animated && entry.format == ImageFormat.avif;
-    final photoMedia = _metadata[key.version]?.media;
+    photoMedia ??= _metadata[key.version]?.media;
     // Motion Photo thumbnails use the still cover, without a video decoder.
     final media =
         animated || photoMedia?.location.kind == PhotoMediaKind.heifSequence
         ? photoMedia
         : null;
-    final mediaPixels = media == null ? 0 : media.width * media.height;
+    final mediaPixels = media?.sourcePixelCount ?? 0;
     if (mediaPixels > maxDecodedPixels) throw ImageResourceUnavailable();
     final preferPlatform = !animated && _preferPlatform(entry, key, request);
     final avifMetadata = avif ? _metadata[key.version] : null;
@@ -1588,24 +1737,22 @@ class ImageResourceService {
         : (route == ImageDecodeRoute.flutter && !preferPlatform) || apng
         ? fileBytes
         : _nativeOverhead(entry, rawDevelopment: rawDevelopment);
-    final bytesPerPixel = apng
-        ? 24
-        : Platform.isMacOS &&
-              (entry.format == ImageFormat.hdr ||
-                  entry.format == ImageFormat.exr)
-        ? 48
-        : 12;
+    final bytesPerPixel = apng ? 24 : _decodePixelCost(entry, key);
     if (media == null &&
         route == ImageDecodeRoute.flutter &&
         !preferPlatform &&
         fileBytes > maxEncodedBytes) {
       throw DecodeBudgetExceeded('图片文件超过读取预算，请使用长图模式或较小的图片。');
     }
-    final limit = _inflightBudget.limitBytes;
+    // A running motion photo can hold its budget while paused. Reject excess
+    // concurrent playback immediately so the other photo can show its cover.
+    final motionPhoto = media?.location.kind == PhotoMediaKind.motionPhoto;
+    final budget = motionPhoto ? _motionPhotoBudget : _inflightBudget;
+    final limit = budget.limitBytes;
     if (limit <= encoded + bytesPerPixel) throw ImageResourceUnavailable();
     // Long-lived animation codecs must leave room for a spread partner and
     // the next requested page. Static tasks share the remaining decode pool.
-    final available = _inflightBudget.availableBytes;
+    final available = budget.availableBytes;
     final sourceMetadata = _metadata[key.version];
     final metadata =
         sourceMetadata == null || sourceMetadata.icoVariants.isEmpty
@@ -1613,11 +1760,13 @@ class ImageResourceService {
         : sourceMetadata.selectIco(key.icoIndex ?? sourceMetadata.icoIndex!);
     final sourceWidth =
         key.region?.width ??
+        media?.width ??
         (entry.format == ImageFormat.raw ? metadata?.width : null) ??
         entry.width ??
         metadata?.width;
     final sourceHeight =
         key.region?.height ??
+        media?.height ??
         (entry.format == ImageFormat.raw ? metadata?.height : null) ??
         entry.height ??
         metadata?.height;
@@ -1642,7 +1791,10 @@ class ImageResourceService {
     final allocation = apng
         ? encoded + apngPixels * bytesPerPixel
         : animated
-        ? math.min(limit, math.max(encoded * 2 + bytesPerPixel, limit ~/ 4))
+        ? math.min(
+            motionPhoto ? usable : limit,
+            math.max(encoded * 2 + bytesPerPixel, limit ~/ 4),
+          )
         : auxiliary
         ? usable
         : usable >=
@@ -1702,7 +1854,7 @@ class ImageResourceService {
       coverageWidth = math.max(1, (coverageWidth * reduction).floor());
       coverageHeight = math.max(1, (coverageHeight * reduction).floor());
     }
-    final reservation = _inflightBudget.reserve(
+    final reservation = budget.reserve(
       encoded + width * height * bytesPerPixel,
       headroomBytes: headroom,
     );
@@ -1826,6 +1978,7 @@ class ImageResourceService {
     _metadataRequests.clear();
     _requestPriorities.clear();
     _codecRequests.clear();
+    _visibleRegions.clear();
     _evictOutside({});
     _imageKeys.clear();
     _thumbnailKeys.clear();
@@ -1993,8 +2146,12 @@ class _ReservedCodec
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _codec.dispose();
-    _reservation.release();
+    if (_codec case final PhotoMediaCodec media) {
+      unawaited(media.close().whenComplete(_reservation.release));
+    } else {
+      _codec.dispose();
+      _reservation.release();
+    }
   }
 }
 

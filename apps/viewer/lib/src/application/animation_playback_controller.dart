@@ -388,6 +388,8 @@ class AnimationPlaybackController extends ChangeNotifier {
     } on Object catch (failure) {
       if (!_disposed) {
         _stopClock();
+        _codec?.dispose();
+        _codec = null;
         error = failure;
         _playing = false;
         notifyListeners();

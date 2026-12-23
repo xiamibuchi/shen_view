@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../application/decode_scheduler.dart';
@@ -6,7 +8,7 @@ import '../application/color_picker_controller.dart';
 import '../domain/image_entry.dart';
 import '../domain/image_resource_key.dart';
 import 'components/app_image_error.dart';
-import 'resource_image.dart';
+import 'zoom_resource_image.dart';
 import 'color_picker_target.dart';
 
 class LongImageViewport extends StatefulWidget {
@@ -17,8 +19,9 @@ class LongImageViewport extends StatefulWidget {
     required this.viewport,
     required this.baseWidth,
     required this.controller,
-    required this.targetWidth,
     this.onDisplayed,
+    this.quarterTurns = 0,
+    this.flipHorizontal = false,
     this.sampleKind = ColorSampleKind.srgb,
     super.key,
   });
@@ -29,8 +32,9 @@ class LongImageViewport extends StatefulWidget {
   final Size viewport;
   final double baseWidth;
   final TransformationController controller;
-  final int targetWidth;
   final VoidCallback? onDisplayed;
+  final int quarterTurns;
+  final bool flipHorizontal;
   final ColorSampleKind sampleKind;
 
   @override
@@ -38,43 +42,35 @@ class LongImageViewport extends StatefulWidget {
 }
 
 class _LongImageViewportState extends State<LongImageViewport> {
-  static const _tileSourceHeight = 2048;
-
-  int get _tileCount =>
-      (widget.sourceSize.height / _tileSourceHeight).ceil().clamp(1, 100000);
-
-  double get _contentHeight =>
-      widget.baseWidth * widget.sourceSize.height / widget.sourceSize.width;
-
-  int _firstVisibleTile(Matrix4 matrix) {
+  Rect _visibleSourceRect(Matrix4 matrix, Size content, double fit) {
     final scale = matrix.getMaxScaleOnAxis();
     final translation = matrix.getTranslation();
-    final sceneTop = (-translation.y / scale).clamp(0.0, _contentHeight);
-    final tileHeight = _tileDisplayHeight(0);
-    return (sceneTop / tileHeight).floor().clamp(0, _tileCount - 1);
-  }
+    Offset toSource(Offset point) {
+      final x = (point.dx - translation.x) / scale;
+      final y = (point.dy - translation.y) / scale;
+      final original = switch (widget.quarterTurns % 4) {
+        1 => Offset(y, content.height - x),
+        2 => Offset(content.width - x, content.height - y),
+        3 => Offset(content.width - y, x),
+        _ => Offset(x, y),
+      };
+      return Offset(
+            widget.flipHorizontal ? content.width - original.dx : original.dx,
+            original.dy,
+          ) /
+          fit;
+    }
 
-  int _lastVisibleTile(Matrix4 matrix) {
-    final scale = matrix.getMaxScaleOnAxis();
-    final translation = matrix.getTranslation();
-    final sceneBottom = ((widget.viewport.height - translation.y) / scale)
-        .clamp(0.0, _contentHeight);
-    final tileHeight = _tileDisplayHeight(0);
-    return (sceneBottom / tileHeight).ceil().clamp(0, _tileCount - 1);
-  }
-
-  double _tileDisplayHeight(int index) {
-    final top = index * _tileSourceHeight;
-    final sourceHeight = (widget.sourceSize.height - top).clamp(
-      1.0,
-      _tileSourceHeight.toDouble(),
-    );
-    return widget.baseWidth * sourceHeight / widget.sourceSize.width;
+    return Rect.fromPoints(
+      toSource(Offset.zero),
+      toSource(widget.viewport.bottomRight(Offset.zero)),
+    ).intersect(Offset.zero & widget.sourceSize);
   }
 
   @override
   Widget build(BuildContext context) {
-    final contentSize = Size(widget.baseWidth, _contentHeight);
+    final fit = widget.baseWidth / widget.sourceSize.width;
+    final contentSize = widget.sourceSize * fit;
     return SizedBox(
       width: contentSize.width,
       height: contentSize.height,
@@ -82,37 +78,71 @@ class _LongImageViewportState extends State<LongImageViewport> {
         animation: widget.controller,
         builder: (context, _) {
           final matrix = widget.controller.value;
-          final first = (_firstVisibleTile(matrix) - 1).clamp(
-            0,
-            _tileCount - 1,
-          );
-          final last = (_lastVisibleTile(matrix) + 1).clamp(0, _tileCount - 1);
-          final children = <Widget>[];
-          for (var index = first; index <= last; index++) {
-            final top = index * _tileSourceHeight;
-            final height = _tileDisplayHeight(index);
-            children.add(
+          final visible = _visibleSourceRect(matrix, contentSize, fit);
+          if (visible.isEmpty) return const SizedBox();
+          final pixelScale =
+              fit *
+              matrix.getMaxScaleOnAxis() *
+              MediaQuery.devicePixelRatioOf(context);
+          // Grow source regions at overview scales so fitting a huge image
+          // never schedules hundreds of tiny decodes.
+          var side = widget.resources.detailTileSize;
+          while (side * pixelScale < 256 &&
+              side < widget.sourceSize.longestSide) {
+            side *= 2;
+          }
+          final regions = <ImageRegion>[];
+          for (
+            var top = visible.top ~/ side * side;
+            top < visible.bottom;
+            top += side
+          ) {
+            for (
+              var left = visible.left ~/ side * side;
+              left < visible.right;
+              left += side
+            ) {
+              regions.add(
+                ImageRegion(
+                  left: left,
+                  top: top,
+                  width: math.min(side, widget.sourceSize.width.round() - left),
+                  height: math.min(
+                    side,
+                    widget.sourceSize.height.round() - top,
+                  ),
+                ),
+              );
+            }
+          }
+          // The center is useful first when the view has just changed.
+          final center = visible.center;
+          double distance(ImageRegion region) =>
+              (Offset(
+                        region.left + region.width / 2,
+                        region.top + region.height / 2,
+                      ) -
+                      center)
+                  .distanceSquared;
+          regions.sort((a, b) => distance(a).compareTo(distance(b)));
+          final children = [
+            for (final region in regions)
               Positioned(
-                key: ValueKey('${widget.entry.id}:$index'),
-                left: 0,
-                top: top * widget.baseWidth / widget.sourceSize.width,
-                width: widget.baseWidth,
-                height: height,
+                key: ValueKey((widget.entry.id, region)),
+                left: region.left * fit,
+                top: region.top * fit,
+                width: region.width * fit,
+                height: region.height * fit,
                 child: _LongImageTile(
                   entry: widget.entry,
                   onDisplayed: widget.onDisplayed,
                   resources: widget.resources,
-                  sourceWidth: widget.sourceSize.width.round(),
-                  sourceTop: top,
-                  sourceHeight: (widget.sourceSize.height - top)
-                      .clamp(1.0, _tileSourceHeight.toDouble())
-                      .round(),
-                  targetWidth: widget.targetWidth,
+                  region: region,
+                  controller: widget.controller,
                   sampleKind: widget.sampleKind,
                 ),
               ),
-            );
-          }
+          ];
           return Stack(children: children);
         },
       ),
@@ -125,44 +155,31 @@ class _LongImageTile extends StatelessWidget {
     required this.entry,
     this.onDisplayed,
     required this.resources,
-    required this.sourceWidth,
-    required this.sourceTop,
-    required this.sourceHeight,
-    required this.targetWidth,
+    required this.region,
     required this.sampleKind,
+    required this.controller,
   });
   final ImageEntry entry;
   final ImageResourceService resources;
   final VoidCallback? onDisplayed;
-  final int sourceWidth;
-  final int sourceTop;
-  final int sourceHeight;
-  final int targetWidth;
+  final ImageRegion region;
   final ColorSampleKind sampleKind;
+  final TransformationController controller;
 
   @override
   Widget build(BuildContext context) => ColorPickerTarget(
     id: entry.id,
     name: entry.name,
     kind: sampleKind,
-    region: ImageRegion(
-      left: 0,
-      top: sourceTop,
-      width: sourceWidth,
-      height: sourceHeight,
-    ),
-    child: ResourceImage(
+    region: region,
+    child: ZoomResourceImage(
+      key: ValueKey(resources.version(entry)),
+      transform: controller,
+      sourceSize: Size(region.width.toDouble(), region.height.toDouble()),
       resources: resources,
       entry: entry,
-      targetWidth: ColorPickerScope.of(context)?.active == true
-          ? sourceWidth
-          : targetWidth,
-      region: ImageRegion(
-        left: 0,
-        top: sourceTop,
-        width: sourceWidth,
-        height: sourceHeight,
-      ),
+      fullResolution: ColorPickerScope.of(context)?.active == true,
+      region: region,
       priority: DecodePriority.visible,
       fit: BoxFit.fill,
       frameBuilder: (context, child, frame, synchronous) {
