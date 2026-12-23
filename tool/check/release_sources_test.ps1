@@ -9,6 +9,18 @@ function Reject([scriptblock]$Action) {
 $lock = Get-Content -LiteralPath (Join-Path $RepositoryRoot 'third_party/release-sources.lock.json') -Raw | ConvertFrom-Json
 $dependencies = Get-Content -LiteralPath (Join-Path $RepositoryRoot 'third_party/dependencies.lock.json') -Raw | ConvertFrom-Json
 $sdk = Get-Content -LiteralPath (Join-Path $RepositoryRoot 'third_party/native-sdk.lock.json') -Raw | ConvertFrom-Json
+if (-not $sdk.components.hdr.sha256 -and -not $sdk.components.ffmpeg.sha256) {
+  Reject { Get-ReleaseSourceAssets $lock $dependencies $sdk }
+  # Candidate builds have no published archive hashes yet. Exercise the
+  # positive provenance case using the still-locked published source pair.
+  $sourceSdk = $lock.assets | Where-Object id -eq 'hdr-sdk'
+  if ($sourceSdk.url -notmatch '/native-sdk-v(\d+\.\d+\.\d+)/') { throw 'Invalid previous SDK source version' }
+  $sdk.version = $Matches[1]
+  foreach ($component in @('hdr','ffmpeg')) {
+    $asset = $lock.assets | Where-Object id -eq "$component-sdk"
+    $sdk.components.$component.sha256 = $asset.binarySha256
+  }
+}
 if (@(Get-ReleaseSourceAssets $lock $dependencies $sdk).Count -ne 4) { throw 'Missing release sources' }
 $original = $sdk.components.hdr.sha256
 $sdk.components.hdr.sha256 = '0' * 64

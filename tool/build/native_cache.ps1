@@ -99,7 +99,12 @@ function Get-FfmpegCacheKey([string]$CompilerDirectory) {
   if ($LASTEXITCODE) { throw 'Cannot identify GCC version' }
   $target = & $compiler -dumpmachine
   if ($LASTEXITCODE) { throw 'Cannot identify GCC target' }
-  $toolchain = @($version,$target,(Get-FileHash $compiler -Algorithm SHA256).Hash) -join ':'
+  $macros = '#include <_mingw.h>' | & $compiler -dM -E -x c -
+  if ($LASTEXITCODE -ne 0 -or $target -ne 'x86_64-w64-mingw32' -or
+      -not ($macros -match '^#define _UCRT(?:\s|$)')) {
+    throw 'FFmpeg requires an x64 UCRT64 GCC compiler. Add MSYS2 ucrt64/bin to PATH.'
+  }
+  $toolchain = @('ucrt64',$version,$target,(Get-FileHash $compiler -Algorithm SHA256).Hash) -join ':'
   if ($env:SHENVIEW_FFMPEG_SDK) {
     $toolchain += ":sdk:" + (Get-FileHash -LiteralPath (Join-Path $env:SHENVIEW_FFMPEG_SDK "sdk-manifest.json") -Algorithm SHA256).Hash
   }
@@ -108,11 +113,11 @@ function Get-FfmpegCacheKey([string]$CompilerDirectory) {
 }
 
 $FfmpegCacheDirectories = @('runtime','install/include','install/lib','install/bin',
-  'sysroot/mingw64/include','sysroot/mingw64/lib')
+  'sysroot/ucrt64/include','sysroot/ucrt64/lib')
 $FfmpegCacheRequired = @('runtime/manifest.json','runtime/ffmpeg.exe','runtime/ffprobe.exe',
   'runtime/viewer_hdr_video.exe','runtime/licenses/COPYING.LGPLv2.1',
   'install/include/libavcodec/avcodec.h','install/lib/libavcodec.dll.a',
-  'sysroot/mingw64/include/libplacebo/renderer.h')
+  'sysroot/ucrt64/include/libplacebo/renderer.h')
 
 $HdrCacheDirectories = @('bin','licenses')
 $HdrCacheRequired = @('bin/viewer_gainmap.exe','bin/viewer_heif_gainmap.exe','bin/viewer_raw.exe','bin/viewer_avif_animation.exe',

@@ -95,15 +95,15 @@ jobs:
       - uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2
         id: msys
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
-          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-mesa mingw-w64-x86_64-vulkan-loader
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-mesa mingw-w64-ucrt-x86_64-vulkan-loader
       - name: Set native compiler path
         env:
           MSYS_LOCATION: ${{ steps.msys.outputs.msys2-location }}
         run: |
-          Add-Content $env:GITHUB_PATH (Join-Path $env:MSYS_LOCATION 'mingw64/bin')
-          $icd = Join-Path $env:MSYS_LOCATION 'mingw64/share/vulkan/icd.d/lvp_icd.x86_64.json'
+          Add-Content $env:GITHUB_PATH (Join-Path $env:MSYS_LOCATION 'ucrt64/bin')
+          $icd = Join-Path $env:MSYS_LOCATION 'ucrt64/share/vulkan/icd.d/lvp_icd.x86_64.json'
           if (-not (Test-Path -LiteralPath $icd)) { throw 'Missing software Vulkan driver.' }
           # Elevated runners ignore driver environment overrides. Register the CI-only ICD.
           $drivers = 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers'
@@ -117,7 +117,7 @@ jobs:
         env:
           MSYS_LOCATION: ${{ steps.msys.outputs.msys2-location }}
         run: |
-          & ./tool/check/vulkan_smoke.ps1 -Loader (Join-Path $env:MSYS_LOCATION 'mingw64/bin/vulkan-1.dll')
+          & ./tool/check/vulkan_smoke.ps1 -Loader (Join-Path $env:MSYS_LOCATION 'ucrt64/bin/vulkan-1.dll')
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         id: downloads-cache
         with:
@@ -301,5 +301,5 @@ jobs:
         env:
           MSYS_LOCATION: ${{ steps.msys.outputs.msys2-location }}
         run: |
-          $icd = Join-Path $env:MSYS_LOCATION 'mingw64/share/vulkan/icd.d/lvp_icd.x86_64.json'
+          $icd = Join-Path $env:MSYS_LOCATION 'ucrt64/share/vulkan/icd.d/lvp_icd.x86_64.json'
           Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers' -Name $icd -ErrorAction SilentlyContinue

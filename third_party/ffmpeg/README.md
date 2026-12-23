@@ -1,7 +1,7 @@
 # FFmpeg 播放组件
 
 source.lock.json 固定 FFmpeg 9.0.2 官方源码及 SHA256；windows-packages.lock.json
-固定 MinGW 依赖二进制包的来源与 SHA256。profile.sh 是运行能力清单，不启用网络协议、
+固定 MSYS2 UCRT64 依赖二进制包的来源与 SHA256。profile.sh 是运行能力清单，不启用网络协议、
 视频压缩编码器、采集设备或 ffplay。PNG、rawvideo、PCM 编码器用于解码结果传输，
 不提供视频导出功能。zscale、libplacebo 保留原有 HDR 读取路径。
 `patches/libplacebo-lazy-vulkan.patch` 将 libplacebo 的 GPU 初始化延迟到实际格式协商，
@@ -9,8 +9,8 @@ source.lock.json 固定 FFmpeg 9.0.2 官方源码及 SHA256；windows-packages.l
 构建脚本自动应用，补丁纳入构建身份并随许可证中的构建配方分发。
 
 在仓库根运行 tool/build/build_ffmpeg.ps1。Windows x64 默认复用锁定的
-[原生 SDK](../../docs/development/native-sdk.md)，仅使用 MinGW GCC 编译当前 worker；
-显式 `-DependencyMode Source` 时需要 Git Bash、TDM GCC x64、7-Zip，脚本校验下载、
+[原生 SDK](../../docs/development/native-sdk.md)，仅使用 UCRT64 GCC 编译当前 worker；
+显式 `-DependencyMode Source` 时需要 Git Bash、MSYS2 UCRT64 GCC x64、7-Zip，脚本校验下载、
 构建共享库并递归收集 PE 导入依赖。两种模式都拒绝缺失的 worker 非系统 DLL。
 产物位于 build/ffmpeg/windows-x64/runtime/，manifest.json 记录构建身份及二进制哈希。
 Windows Flutter 构建自动校验并复制组件到 codecs/ffmpeg/，发行打包流程另将许可复制到

@@ -1,0 +1,15 @@
+--- a/libavutil/hwcontext_vulkan.c
++++ b/libavutil/hwcontext_vulkan.c
+@@ -42,6 +42,12 @@
+ #include "mem.h"
+ 
+ #include "vulkan.h"
++
++/* Some Vulkan header releases omit the generated portability-subset name. */
++#ifndef VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME
++#define VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME "VK_KHR_portability_subset"
++#endif
++
+ #include "vulkan_loader.h"
+ 
+ #if CONFIG_VAAPI

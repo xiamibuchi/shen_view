@@ -72,7 +72,7 @@ function Assert-NativeSdk([string]$Root, [string]$Component, $Lock) {
       "lib/jpeg-static.lib","lib/cmake/ShenViewHdr/ShenViewHdrConfig.cmake","licenses/hdr/LibRaw-LICENSE.CDDL")
   } else {
     @("runtime/ffmpeg.exe","runtime/ffprobe.exe","install/include/libavcodec/avcodec.h",
-      "install/lib/libavcodec.dll.a","sysroot/mingw64/include/libplacebo/renderer.h",
+      "install/lib/libavcodec.dll.a","sysroot/ucrt64/include/libplacebo/renderer.h",
       "runtime/licenses/COPYING.LGPLv2.1")
   }
   foreach ($name in $required) { if ($listed -cnotcontains $name) { throw "SDK missing required file: $name" } }
