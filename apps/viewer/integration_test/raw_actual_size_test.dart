@@ -13,7 +13,7 @@ import 'package:shen_view/main.dart';
 import 'package:shen_view/src/application/app_config_store.dart';
 import 'package:shen_view/src/application/raw_developer.dart';
 import 'package:shen_view/src/domain/viewer_settings.dart';
-import 'package:shen_view/src/presentation/raw_resource_image.dart';
+import 'package:shen_view/src/presentation/zoom_resource_image.dart';
 import 'package:shen_view/src/presentation/resource_image.dart';
 import 'package:shen_view/src/presentation/zoomable_viewport.dart';
 
@@ -98,12 +98,12 @@ void main() {
           );
           await tester.pumpAndSettle(const Duration(milliseconds: 100));
           Map<String, Object?> measure(String phase) {
-            final raw = tester.widget<RawResourceImage>(
-              find.byType(RawResourceImage),
+            final raw = tester.widget<ZoomResourceImage>(
+              find.byType(ZoomResourceImage),
             );
             final resource = tester.widget<ResourceImage>(
               find.descendant(
-                of: find.byType(RawResourceImage),
+                of: find.byType(ZoomResourceImage),
                 matching: find.byType(ResourceImage),
               ),
             );
@@ -154,8 +154,8 @@ void main() {
           rows.add(fit);
           final fitImage = tester.widget<RawImage>(mainImages.first).image!;
           final fitSize = (fitImage.width, fitImage.height);
-          final fitRaw = tester.widget<RawResourceImage>(
-            find.byType(RawResourceImage),
+          final fitRaw = tester.widget<ZoomResourceImage>(
+            find.byType(ZoomResourceImage),
           );
           final viewport = tester.widget<ZoomableViewport>(
             find.byKey(const ValueKey('single-viewport')),
@@ -170,12 +170,12 @@ void main() {
           await waitUntil(() {
             final resource = tester.widget<ResourceImage>(
               find.descendant(
-                of: find.byType(RawResourceImage),
+                of: find.byType(ZoomResourceImage),
                 matching: find.byType(ResourceImage),
               ),
             );
-            final raw = tester.widget<RawResourceImage>(
-              find.byType(RawResourceImage),
+            final raw = tester.widget<ZoomResourceImage>(
+              find.byType(ZoomResourceImage),
             );
             final image = tester.widget<RawImage>(mainImages.first).image!;
             return resource.targetWidth == raw.sourceSize!.width &&
@@ -195,8 +195,8 @@ void main() {
           );
           final actual = measure('100%');
           rows.add(actual);
-          final raw = tester.widget<RawResourceImage>(
-            find.byType(RawResourceImage),
+          final raw = tester.widget<ZoomResourceImage>(
+            find.byType(ZoomResourceImage),
           );
           final actualImage = tester.widget<RawImage>(mainImages.first).image!;
           expect(

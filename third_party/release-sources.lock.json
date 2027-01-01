@@ -22,18 +22,18 @@
     {
       "id": "hdr-sdk",
       "input": "components.hdr.sha256",
-      "binarySha256": "cd56c741cc69c068ee4181bf809b629cfc9731e39a4b035bdf442efdfd500de7",
-      "url": "https://github.com/xiamibuchi/shen_view/releases/download/native-sdk-v1.0.1/shenview-hdr-sources-windows-x64.zip",
-      "sha256": "04d2e35a25b3c5629c8cb8331b9df3787b29205cd0faa32d73187e83b0d6e3f4",
-      "bytes": 34862716
+      "binarySha256": "b4b7dd4afcd602dd680193bd90f600367aa0a8ff70e1252b8466569703d0a95a",
+      "url": "https://github.com/xiamibuchi/shen_view/releases/download/native-sdk-v1.0.3/shenview-hdr-sources-windows-x64.zip",
+      "sha256": "df269bd53987dc7a6f48952d2c3257a2c202b36f4aa55b9c40c3bea7f8cf451d",
+      "bytes": 34863381
     },
     {
       "id": "ffmpeg-sdk",
       "input": "components.ffmpeg.sha256",
-      "binarySha256": "ffbf922400f8edc9a82ec7f15d498360be830a04519717a8cc14ba21ffca4978",
-      "url": "https://github.com/xiamibuchi/shen_view/releases/download/native-sdk-v1.0.1/shenview-ffmpeg-sources-windows-x64.zip",
-      "sha256": "85e93854d690d9e7dd5d36d0d78dc312752be3f220fe722636eb2305ff5fca64",
-      "bytes": 23723354
+      "binarySha256": "4813efb06aaa4bdb60ad7caf28b35049806fd2c3d12b47cf6df4809b789763bc",
+      "url": "https://github.com/xiamibuchi/shen_view/releases/download/native-sdk-v1.0.3/shenview-ffmpeg-sources-windows-x64.zip",
+      "sha256": "fff00343a8e258267db262c22b3883006a7157370ac3dc541e61d6641e529e65",
+      "bytes": 23724099
     }
   ]
 }

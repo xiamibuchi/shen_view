@@ -42,11 +42,13 @@ class _ResourceImageState extends State<ResourceImage> {
   int _attempt = 0;
   int _recoveryAtAttempt = 0;
   bool _retryScheduled = false;
+  ImageResourceKey? _regionKey;
 
   @override
   void initState() {
     super.initState();
     _attach();
+    _updateRegion(widget.resources);
   }
 
   void _attach() {
@@ -75,6 +77,32 @@ class _ResourceImageState extends State<ResourceImage> {
       _failure = null;
       _attempt++;
     }
+    _updateRegion(oldWidget.resources);
+  }
+
+  ImageResourceKey _resourceKey() => ImageResourceKey(
+    version: widget.resources.version(widget.entry),
+    targetWidth: widget.targetWidth,
+    targetHeight: widget.targetHeight,
+    region: widget.region,
+    icoIndex: widget.resources.icoCacheIndex(widget.entry, widget.priority),
+    allowSmallRawPreview:
+        widget.entry.format == ImageFormat.raw &&
+        (widget.priority == DecodePriority.visibleThumbnail ||
+            widget.priority == DecodePriority.thumbnail),
+  );
+
+  void _updateRegion(ImageResourceService previousResources) {
+    final previous = _regionKey;
+    final next = widget.region == null ? null : _resourceKey();
+    if (next == previous && identical(previousResources, widget.resources)) {
+      return;
+    }
+    if (next != null) widget.resources.retainRegion(next);
+    _regionKey = next;
+    if (previous != null) previousResources.releaseRegion(previous);
+    _failure = null;
+    _recoveryAtAttempt = widget.resources.recovery.value;
   }
 
   void _onRecovery() {
@@ -91,22 +119,7 @@ class _ResourceImageState extends State<ResourceImage> {
               _failure is! DecodeCancelled)) {
         return;
       }
-      PaintingBinding.instance.imageCache.evict(
-        ImageResourceKey(
-          version: widget.resources.version(widget.entry),
-          targetWidth: widget.targetWidth,
-          targetHeight: widget.targetHeight,
-          region: widget.region,
-          icoIndex: widget.resources.icoCacheIndex(
-            widget.entry,
-            widget.priority,
-          ),
-          allowSmallRawPreview:
-              widget.entry.format == ImageFormat.raw &&
-              (widget.priority == DecodePriority.visibleThumbnail ||
-                  widget.priority == DecodePriority.thumbnail),
-        ),
-      );
+      PaintingBinding.instance.imageCache.evict(_resourceKey());
       setState(() {
         _failure = null;
         _recoveryAtAttempt = widget.resources.recovery.value;
@@ -119,6 +132,7 @@ class _ResourceImageState extends State<ResourceImage> {
   @override
   void dispose() {
     _detach(widget);
+    if (_regionKey case final key?) widget.resources.releaseRegion(key);
     super.dispose();
   }
 

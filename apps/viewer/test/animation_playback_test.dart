@@ -2,13 +2,103 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shen_view/src/application/animation_playback_controller.dart';
 import 'package:shen_view/src/application/app_config_store.dart';
 import 'package:shen_view/src/application/indexed_animation_codec.dart';
+import 'package:shen_view/src/application/image_resource_service.dart';
+import 'package:shen_view/src/application/decode_request.dart';
+import 'package:shen_view/src/application/metadata_service.dart';
+import 'package:shen_view/src/domain/image_entry.dart';
+import 'package:shen_view/src/domain/image_format.dart';
 import 'package:shen_view/src/domain/viewer_settings.dart';
+import 'package:shen_view/src/presentation/animated_image_view.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('first frame failure shows the provided still cover', (
+    tester,
+  ) async {
+    final resources = _FailingAnimationResources();
+    addTearDown(resources.dispose);
+    final file = File('testdata/formats/format_static.jpg');
+    final errors = <Object>[];
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: AnimatedImageView(
+          file: file,
+          entry: ImageEntry(
+            file: file,
+            format: ImageFormat.jpeg,
+            width: null,
+            height: null,
+            byteLength: file.lengthSync(),
+            modifiedAt: file.lastModifiedSync(),
+          ),
+          resources: resources,
+          playing: true,
+          fit: BoxFit.contain,
+          onError: errors.add,
+          stillFallback: (_) => const Text('Still cover'),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Still cover'), findsOneWidget);
+    expect(errors, [isA<ImageResourceUnavailable>()]);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('JPG aliases resolve animation codecs by file content', () async {
+    final directory = Directory.systemTemp.createTempSync('animation-jpg');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final resources = ImageResourceService();
+    addTearDown(resources.dispose);
+    for (final extension in ['gif', 'webp', 'apng', 'jpg']) {
+      final file = File(
+        extension == 'jpg'
+            ? 'testdata/formats/format_static.jpg'
+            : 'testdata/formats/format_animated.$extension',
+      ).copySync('${directory.path}/$extension.jpg');
+      final stat = file.statSync();
+      final entry = ImageEntry(
+        file: file,
+        format: ImageFormat.jpeg,
+        width: null,
+        height: null,
+        byteLength: stat.size,
+        modifiedAt: stat.modified,
+      );
+      final metadata = await resources.metadata(entry);
+      if (extension == 'jpg') {
+        expect(resources.isAnimated(entry), isFalse);
+        expect(metadata.detectedFormat, ImageFormat.jpeg);
+        continue;
+      }
+      expect(resources.isAnimated(entry), isTrue, reason: extension);
+      final codec = await resources.animationCodec(
+        entry,
+        targetWidth: 128,
+        targetHeight: 128,
+        request: DecodeRequest(),
+      );
+      try {
+        expect(codec.frameCount, metadata.animation!.frameCount);
+        expect(codec.frameCount, greaterThan(1), reason: extension);
+        for (var i = 0; i < 2; i++) {
+          final frame = await codec.getNextFrame();
+          expect(frame.image.width, greaterThan(0));
+          frame.image.dispose();
+        }
+      } finally {
+        codec.dispose();
+      }
+    }
+  });
+
   test('header timelines cover GIF, WebP and APNG without pixel decoding', () {
     for (final extension in ['gif', 'webp', 'apng']) {
       final timeline = AnimationTimeline.parse(
@@ -331,4 +421,22 @@ class _Frame implements ui.FrameInfo {
   final ui.Image image;
   @override
   Duration get duration => const Duration(milliseconds: 100);
+}
+
+class _FailingAnimationResources extends ImageResourceService {
+  @override
+  ImageMetadata? cachedMetadata(ImageEntry entry) => const ImageMetadata(
+    width: 512,
+    height: 270,
+    values: {},
+    animation: ImageAnimationMetadata(frameCount: 2, durationsMs: [100, 100]),
+  );
+
+  @override
+  Future<ui.Codec> animationCodec(
+    ImageEntry entry, {
+    int? targetWidth,
+    int? targetHeight,
+    required DecodeRequest request,
+  }) async => throw ImageResourceUnavailable();
 }

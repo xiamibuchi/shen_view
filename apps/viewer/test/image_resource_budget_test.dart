@@ -18,6 +18,7 @@ import 'package:shen_view/src/application/prefetch_planner.dart';
 import 'package:shen_view/src/application/prefetch_policy.dart';
 import 'package:shen_view/src/domain/image_entry.dart';
 import 'package:shen_view/src/domain/image_format.dart';
+import 'package:shen_view/src/domain/image_resource_key.dart';
 
 class _Source implements ImageSource {
   _Source(
@@ -79,6 +80,27 @@ class _PreviewDecoder extends NativeDecoder {
       height: 1,
       pixels: Uint8List.fromList([1, 2, 3, 255]),
     );
+  }
+}
+
+class _RegionDecoder extends _PreviewDecoder {
+  bool failCompatible = false;
+  int compatible = 0;
+
+  @override
+  Future<Uint8List> decode(
+    String path, {
+    int? targetWidth,
+    int? targetHeight,
+    DecodeRequest? request,
+    int frame = 0,
+    String? crop,
+    bool Function()? allowTimeoutFallback,
+  }) async {
+    compatible++;
+    expect(crop, '512x270+0+0');
+    if (failCompatible) throw StateError('unavailable');
+    return File('testdata/formats/format_static.png').readAsBytes();
   }
 }
 
@@ -193,6 +215,67 @@ void main() {
   setUp(() {
     PaintingBinding.instance.imageCache.clear();
     PaintingBinding.instance.imageCache.clearLiveImages();
+  });
+
+  test(
+    'a region request survives while another visible consumer needs it',
+    () async {
+      final decoder = _HeldPreviewDecoder();
+      final resources = ImageResourceService(decoder: decoder);
+      addTearDown(resources.dispose);
+      final entry = _entry(_Source('shared-region'));
+      const region = ImageRegion(left: 0, top: 0, width: 32, height: 32);
+      final provider = resources.provider(
+        entry,
+        region: region,
+        targetWidth: 16,
+        priority: DecodePriority.visible,
+      );
+      final key = await provider.obtainKey(ImageConfiguration.empty);
+      resources.retainRegion(key);
+      resources.retainRegion(key);
+      final cancelled = expectLater(
+        load(provider),
+        throwsA(isA<DecodeCancelled>()),
+      );
+      final request = (await decoder.started.future)!;
+      resources.releaseRegion(key);
+      expect(request.cancelled, isFalse);
+      resources.releaseRegion(key);
+      expect(request.cancelled, isTrue);
+      decoder.release.complete();
+      await cancelled;
+      expect(resources.inflightBytes, 0);
+    },
+  );
+
+  test('region decode refines undersized platform output and retains a preview on failure', () async {
+    final decoder = _RegionDecoder();
+    final resources = ImageResourceService(decoder: decoder);
+    addTearDown(resources.dispose);
+    final file = File('testdata/formats/format_static.png');
+    final entry = ImageEntry(
+      file: file,
+      format: ImageFormat.png,
+      width: 4096,
+      height: 2160,
+      byteLength: file.lengthSync(),
+      modifiedAt: file.lastModifiedSync(),
+    );
+    const region = ImageRegion(left: 0, top: 0, width: 512, height: 270);
+    final image = await load(
+      resources.provider(entry, region: region, targetWidth: 256),
+    );
+    expect((image.width, image.height), (256, 135));
+    image.dispose();
+    decoder.failCompatible = true;
+    final preview = await load(
+      resources.provider(entry, region: region, targetWidth: 512),
+    );
+    expect((preview.width, preview.height), (1, 1));
+    preview.dispose();
+    expect(decoder.compatible, 2);
+    expect(decoder.calls, 3);
   });
 
   test(

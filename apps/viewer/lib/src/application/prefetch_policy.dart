@@ -57,6 +57,22 @@ class AdaptivePrefetchPolicy {
     return budget;
   }
 
+  int get motionPhotoBudgetBytes {
+    if (_resourcePressure && _reason != 'diskSpace') {
+      return memoryBudgetBytes ~/ 2;
+    }
+    // FFmpeg keeps full-resolution reference frames even for a scaled output.
+    var budget = math.max(0, userMemoryLimitBytes) * 2;
+    budget = math.min(budget, 512 * 1024 * 1024);
+    if (_physicalMemoryBytes case final physical?) {
+      budget = math.min(budget, math.max(0, physical) ~/ 16);
+    }
+    if (_availableMemoryBytes case final available?) {
+      budget = math.min(budget, math.max(0, available) ~/ 4);
+    }
+    return budget;
+  }
+
   void configure({required PrefetchLevel maxLevel, DateTime? now}) {
     this.maxLevel = maxLevel;
   }

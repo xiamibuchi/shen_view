@@ -28,6 +28,7 @@ class ImageMetadata {
     this.hasAlpha,
     this.colorSpace,
     this.codec,
+    this.detectedFormat,
     this.animation,
     this.media,
     this.mayContainPhotoVideo = false,
@@ -44,6 +45,7 @@ class ImageMetadata {
   final bool? hasAlpha;
   final String? colorSpace;
   final String? codec;
+  final ImageFormat? detectedFormat;
   final ImageAnimationMetadata? animation;
   final PhotoMediaInfo? media;
   final bool mayContainPhotoVideo;
@@ -122,6 +124,7 @@ class MetadataService {
           if (media.hdr) 'playbackColor': 'HDR → sRGB',
         },
         codec: media.codec,
+        detectedFormat: basic.detectedFormat,
         colorSpace: basic.colorSpace,
         bitDepth: basic.bitDepth,
         hdrEncoding: basic.hdrEncoding,
@@ -134,7 +137,7 @@ class MetadataService {
                 fps: timeline.durations.length * 1000 / timeline.durationMs,
                 loopCount: timeline.totalPlays,
                 durationsMs: timeline.durations,
-                sourcePixelCount: media.width * media.height,
+                sourcePixelCount: media.sourcePixelCount,
               )
             : null,
       );
@@ -161,6 +164,7 @@ class MetadataService {
         hasAlpha: info.hasAlpha,
         colorSpace: basic.colorSpace,
         codec: 'AV1',
+        detectedFormat: basic.detectedFormat,
         hdrEncoding: basic.hdrEncoding,
         animation: info.animated
             ? ImageAnimationMetadata(
@@ -300,6 +304,7 @@ class MetadataService {
         hasAlpha: _parseBool(data['hasAlpha']),
         colorSpace: basic.colorSpace ?? _nonEmpty(data['colorSpace']),
         codec: basic.codec ?? _nonEmpty(data['codec']) ?? _codecForPath(path),
+        detectedFormat: basic.detectedFormat,
         animation: _animationFrom(data),
         values: {
           for (final item in data.entries)
@@ -357,6 +362,7 @@ extension on ImageMetadata {
     hasAlpha: hasAlpha,
     colorSpace: colorSpace ?? this.colorSpace,
     codec: codec,
+    detectedFormat: detectedFormat,
     animation: animation,
     media: media,
     mayContainPhotoVideo: mayContainPhotoVideo,
@@ -549,6 +555,7 @@ FutureOr<ImageMetadata> _readBasic(String path) {
       photoOrientation <= 8) {
     orientation = photoOrientation;
   }
+  final detectedFormat = FormatDetector().fromSignature(bytes);
   return ImageMetadata(
     width: orientation >= 5 && orientation <= 8 ? height : width,
     height: orientation >= 5 && orientation <= 8 ? width : height,
@@ -558,9 +565,8 @@ FutureOr<ImageMetadata> _readBasic(String path) {
     hasAlpha: hasAlpha,
     animation: animation,
     mayContainPhotoVideo: photoVideoHint,
-    codec: FormatDetector().fromSignature(bytes) == ImageFormat.avif
-        ? 'AV1'
-        : _codecForPath(path),
+    detectedFormat: detectedFormat,
+    codec: detectedFormat == ImageFormat.avif ? 'AV1' : _codecForPath(path),
     colorSpace: _nonEmpty(values['colorSpace']),
     values: values,
   );

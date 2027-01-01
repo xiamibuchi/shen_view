@@ -118,7 +118,7 @@ class FormatDetector {
         bytes[1] == 0x50 &&
         bytes[2] == 0x4E &&
         bytes[3] == 0x47) {
-      if (_contains(bytes, const [0x61, 0x63, 0x54, 0x4C])) {
+      if (_hasAnimationControl(bytes)) {
         return ImageFormat.apng;
       }
       return ImageFormat.png;
@@ -178,16 +178,17 @@ class FormatDetector {
     return ImageFormat.unknown;
   }
 
-  bool _contains(Uint8List bytes, List<int> needle) {
-    for (var index = 0; index <= bytes.length - needle.length; index++) {
-      var match = true;
-      for (var offset = 0; offset < needle.length; offset++) {
-        if (bytes[index + offset] != needle[offset]) {
-          match = false;
-          break;
-        }
+  bool _hasAnimationControl(Uint8List bytes) {
+    final data = ByteData.sublistView(bytes);
+    for (var at = 8; at + 12 <= bytes.length;) {
+      final length = data.getUint32(at);
+      final type = data.getUint32(at + 4);
+      if (type == 0x49444154 || type == 0x49454e44) return false;
+      if (at + 12 + length > bytes.length) return false;
+      if (type == 0x6163544c && length == 8) {
+        return data.getUint32(at + 8) > 0;
       }
-      if (match) return true;
+      at += 12 + length;
     }
     return false;
   }

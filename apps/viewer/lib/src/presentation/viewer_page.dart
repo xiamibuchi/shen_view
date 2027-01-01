@@ -41,10 +41,11 @@ import '../application/folder_index_service.dart';
 import '../application/hdr_input_metadata.dart';
 import '../application/hdr_display_policy.dart';
 import '../application/image_resource_service.dart';
-import 'raw_resource_image.dart';
+import 'zoom_resource_image.dart';
 import '../application/image_source.dart';
 import '../application/locale_controller.dart';
 import '../application/metadata_service.dart';
+import '../application/media_container.dart';
 import '../application/photo_metadata_reader.dart';
 import '../application/prefetch_planner.dart' as prefetch;
 import '../application/reading_spreads.dart';
@@ -1513,11 +1514,15 @@ class _ViewerPageState extends State<ViewerPage>
     DecodeRequest request,
   ) async {
     if (!mounted) throw DecodeCancelled();
-    await _resources.metadata(entry, priority: DecodePriority.foreground);
+    final metadata = await _resources.metadata(
+      entry,
+      priority: DecodePriority.foreground,
+    );
     request.throwIfCancelled();
     if (!mounted) throw DecodeCancelled();
     if (entry.format == ImageFormat.svg ||
         _resources.isAnimated(entry) ||
+        _usesTiles(entry, metadata) ||
         _resources.inflightBytes > _resources.memoryBudgetBytes ~/ 2) {
       return;
     }
@@ -2375,7 +2380,10 @@ class _ViewerPageState extends State<ViewerPage>
     for (final task in plan.tasks) {
       if (plan.protectedPages.contains(task.index)) continue;
       final entry = entries[task.index];
-      if (!_resources.canPrefetch(entry)) continue;
+      if (!_resources.canPrefetch(entry) ||
+          _usesTiles(entry, _resources.cachedMetadata(entry))) {
+        continue;
+      }
       unawaited(
         _resources
             .prefetch(
@@ -5390,6 +5398,7 @@ class _ViewerPageState extends State<ViewerPage>
                 ? _fitImageSize(sourceSize, viewport)
                 : sourceSize;
             final referenceScale = imageSize.width / sourceSize.width;
+            final tiled = _usesTiles(entry, metadata);
             final restoredEntry = _entryTransformForLayout(
               viewport,
               rotatedContent(imageSize),
@@ -5438,12 +5447,20 @@ class _ViewerPageState extends State<ViewerPage>
                 height: contentSize.height,
                 child: _buildImageTransition(
                   transitionKey: '${entry.id}:${_session.reloadToken}',
+                  enabled: !tiled,
                   child: Center(
                     child: _buildDisplayTransform(
                       SizedBox(
                         width: imageSize.width,
                         height: imageSize.height,
-                        child: _buildImageWidget(entry, BoxFit.contain),
+                        child: tiled
+                            ? _buildTiledImage(
+                                entry,
+                                sourceSize,
+                                viewport,
+                                imageSize.width,
+                              )
+                            : _buildImageWidget(entry, BoxFit.contain),
                       ),
                     ),
                   ),
@@ -5569,7 +5586,6 @@ class _ViewerPageState extends State<ViewerPage>
               natural.width * referenceScale,
               natural.height * referenceScale,
             );
-            final longWidth = contentSize.width;
             final restoredEntry = _entryTransformForLayout(
               viewport,
               rotatedContent(contentSize),
@@ -5582,20 +5598,12 @@ class _ViewerPageState extends State<ViewerPage>
             _setZoomReferenceScale(referenceScale);
             final child =
                 _session.mode == ViewerMode.longImage &&
-                    _shouldTileLongImage(entry, source)
-                ? LongImageViewport(
-                    entry: entry,
-                    sampleKind: _colorSampleKind(entry),
-                    resources: _resources,
-                    sourceSize: source,
-                    onDisplayed: () => _markAutoPlayDisplayed(entry.id),
-                    viewport: viewport,
-                    baseWidth: longWidth,
-                    controller: _transformController,
-                    targetWidth:
-                        _imageCacheWidth() ??
-                        math.max(256, viewport.width.round()),
-                  )
+                    _usesTiles(entry, metadata)
+                ? _buildTiledImage(entry, source, viewport, contentSize.width)
+                : _session.mode == ViewerMode.longImage &&
+                      waiting &&
+                      metadata == null
+                ? const AppImagePlaceholder()
                 : _session.mode == ViewerMode.longImage
                 ? SizedBox(
                     width: contentSize.width,
@@ -5706,10 +5714,37 @@ class _ViewerPageState extends State<ViewerPage>
         .firstOrNull;
   }
 
-  bool _shouldTileLongImage(ImageEntry entry, Size source) =>
+  bool _usesTiles(ImageEntry entry, ImageMetadata? metadata) =>
+      metadata != null &&
+      metadata.width > 0 &&
+      metadata.height > 0 &&
+      (_session.mode == ViewerMode.longImage ||
+          _session.mode == ViewerMode.single &&
+              metadata.height > metadata.width * 2) &&
+      !metadata.isHdr &&
       !_resources.isAnimated(entry) &&
       entry.format != ImageFormat.svg &&
-      source.height >= 12000;
+      entry.format != ImageFormat.raw &&
+      (metadata.height >= 12000 ||
+          metadata.width * metadata.height > _resources.fullImagePixelBudget);
+
+  Widget _buildTiledImage(
+    ImageEntry entry,
+    Size source,
+    Size viewport,
+    double baseWidth,
+  ) => LongImageViewport(
+    entry: entry,
+    sampleKind: _colorSampleKind(entry),
+    resources: _resources,
+    sourceSize: source,
+    onDisplayed: () => _markAutoPlayDisplayed(entry.id),
+    viewport: viewport,
+    baseWidth: baseWidth,
+    controller: _transformController,
+    quarterTurns: _session.rotationQuarterTurns,
+    flipHorizontal: _session.flipHorizontal,
+  );
 
   Widget _buildDoublePageContent(
     ImageEntry entry,
@@ -5882,6 +5917,12 @@ class _ViewerPageState extends State<ViewerPage>
               loopMode: _session.settings.animationLoopMode,
               defaultSpeed: _session.settings.animationSpeed,
               onError: (_) => _markAutoPlayFailed(entry.id),
+              stillFallback:
+                  metadata?.detectedFormat == ImageFormat.jpeg &&
+                      metadata?.media?.location.kind ==
+                          PhotoMediaKind.motionPhoto
+                  ? (_) => _buildStaticImage(entry, fit, playAnimation)
+                  : null,
               onDisplayed: () => _markAutoPlayDisplayed(entry.id),
               playing:
                   playAnimation &&
@@ -5956,8 +5997,14 @@ class _ViewerPageState extends State<ViewerPage>
       return child;
     }
 
-    final image = entry.format == ImageFormat.raw
-        ? RawResourceImage(
+    final useZoomResolution =
+        entry.format == ImageFormat.raw ||
+        _session.mode == ViewerMode.longImage ||
+        (_session.mode == ViewerMode.single &&
+            metadata != null &&
+            metadata.height > metadata.width * 2);
+    final image = useZoomResolution
+        ? ZoomResourceImage(
             key: ValueKey(_resources.version(entry)),
             resources: _resources,
             entry: entry,
@@ -6030,6 +6077,7 @@ class _ViewerPageState extends State<ViewerPage>
   Widget _buildImageTransition({
     required String transitionKey,
     required Widget child,
+    bool enabled = true,
   }) {
     final entry = _controller.currentEntry;
     final format = entry?.format;
@@ -6052,8 +6100,9 @@ class _ViewerPageState extends State<ViewerPage>
       duration: Duration(milliseconds: interaction.transitionDurationMs),
       direction: _transitionDirection,
       enabled:
-          _session.mode == ViewerMode.single ||
-          _session.mode == ViewerMode.doublePage,
+          enabled &&
+          (_session.mode == ViewerMode.single ||
+              _session.mode == ViewerMode.doublePage),
       child: child,
     );
   }
