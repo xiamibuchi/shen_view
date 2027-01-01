@@ -4,7 +4,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:window_manager/window_manager.dart';
@@ -15,6 +14,8 @@ import 'package:shen_view/src/application/locale_controller.dart';
 import 'package:shen_view/src/domain/viewer_settings.dart';
 import 'package:shen_view/src/presentation/hdr_image_view.dart';
 import 'package:shen_view/src/presentation/zoomable_viewport.dart';
+
+import 'support/settings_navigation.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -105,16 +106,7 @@ void main() {
         expect(before.getUint8(paper + c), inInclusiveRange(166, 252));
       }
 
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-      await tester.sendKeyEvent(LogicalKeyboardKey.comma);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-      await waitFor(
-        () => find
-            .byKey(const ValueKey('settings.nav.image'))
-            .evaluate()
-            .isNotEmpty,
-      );
-      await tester.pumpAndSettle();
+      await openViewerSettings(tester);
       await tester.tap(find.byKey(const ValueKey('settings.nav.image')));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('自动 HDR 显示'));
